@@ -26,7 +26,16 @@ import {
 import { hero, howItWorks, REPO_URL, siteFooter, whyItMatters } from "./landing.js";
 import { assembleMessages, type Entry, fetchTopicMessages, type IncompleteMessage } from "./mirror.js";
 import { parseRoute } from "./routes.js";
-import { approvalsByWait, type EntryCheck, type Report, verifyEntries } from "./verify.js";
+import {
+  type EntryCheck,
+  type FollowUp,
+  followedWait,
+  followUpsByWait,
+  type Report,
+  verifyEntries,
+  type WaitStatus,
+  waitStatus,
+} from "./verify.js";
 
 type State = {
   network: Network;
@@ -251,23 +260,46 @@ function receiptLink(seq: number): HTMLElement {
   return h("a", { href: `#/r/${seq}` }, `#${seq}`);
 }
 
-/** Approval <-> WAIT links: "Approves WAIT #3" on an approval, "Approved in #7" on its WAIT. */
-function approvalLine(r: DecisionReceipt, approvals: Map<string, number>): HTMLElement | null {
-  const wait = r.record.approval?.wait;
-  if (wait) {
-    const seq = sequenceOf(wait);
-    return h("span", { class: "exec small" }, "Approves WAIT ", seq ? receiptLink(seq) : mono(shortHash(wait, 8), wait));
+/** What happened to a WAIT, as a short line with links: "Approved in #7, executed in #9". */
+function waitStatusLine(st: WaitStatus): Child[] | null {
+  switch (st.kind) {
+    case "waiting":
+      return null;
+    case "executed":
+      return ["Approved in ", receiptLink(st.approvedIn), ", executed in ", receiptLink(st.executedIn)];
+    case "approved":
+      return ["Approved in ", receiptLink(st.approvedIn)];
+    case "rejected":
+      return ["Approval rejected in ", receiptLink(st.sequence)];
+    case "expired":
+      return ["Expired with no approval in ", receiptLink(st.sequence)];
+    case "other":
+      return [`Follow-up (${st.outcome}) in `, receiptLink(st.sequence)];
   }
-  if (r.record.decision.outcome === "WAIT") {
-    const by = approvals.get(r.content_sha256);
-    if (by) return h("span", { class: "exec small" }, "Approved in ", receiptLink(by));
-  }
-  return null;
+}
+
+/** For a follow-up receipt: which WAIT it answers, and how. */
+function followLine(r: DecisionReceipt): Child[] | null {
+  const wait = followedWait(r);
+  if (!wait) return null;
+  const seq = sequenceOf(wait);
+  const target: Child = seq ? receiptLink(seq) : mono(shortHash(wait, 8), wait);
+  const outcome = r.record.decision.outcome;
+  if (r.record.approval && (outcome === "ALLOWED" || outcome === "SIGNED")) return ["Approves WAIT ", target];
+  if (r.record.approval) return ["Approval for WAIT ", target, " rejected"];
+  return ["Follow-up to WAIT ", target];
+}
+
+/** The small WAIT/follow-up line under the reason in the list. */
+function approvalLine(r: DecisionReceipt, followUps: Map<string, FollowUp[]>): HTMLElement | null {
+  const parts =
+    r.record.decision.outcome === "WAIT" ? waitStatusLine(waitStatus(followUps.get(r.content_sha256))) : followLine(r);
+  return parts ? h("span", { class: "exec small" }, ...parts) : null;
 }
 
 function decisionsTable(entries: Entry[]): HTMLElement {
   const s = state!;
-  const approvals = approvalsByWait(s.entries);
+  const approvals = followUpsByWait(s.entries);
   const rows = entries.map((e) => {
     const r = e.receipt;
     const check = s.report?.checks.get(e.sequence);
@@ -441,16 +473,18 @@ function verifyPanel(e: Entry & { receipt: DecisionReceipt }): HTMLElement {
       line(check.payerIsAgent, "Paid by agent", check.payerIsAgent === null ? "agent account not configured" : e.payer),
       check.approval
         ? line(
-            check.approval.verification.ok,
+            check.approval.binding ? check.approval.verification.ok : null,
             "Approval",
             check.approval.verification.ok
               ? h(
                   "span",
                   {},
-                  `signed by ${shortHash(e.receipt.record.approval!.by, 6)} for WAIT `,
+                  `signed by an allowed approver, ${shortHash(e.receipt.record.approval!.by, 6)}, for WAIT `,
                   check.approval.waitSequence ? receiptLink(check.approval.waitSequence) : "-",
                 )
-              : check.approval.verification.problems.join("; "),
+              : check.approval.binding
+                ? check.approval.verification.problems.join("; ")
+                : `rejected, as this receipt records: ${check.approval.verification.problems.join("; ")}`,
           )
         : null,
       ...other.map((p) => line(false, "Format", p)),
@@ -471,7 +505,9 @@ function detailView(seq: number): HTMLElement {
   const rec = e.receipt.record;
   const d = rec.decision;
   const execution = rec.execution;
-  const approvedIn = d.outcome === "WAIT" ? (approvalsByWait(s.entries).get(e.receipt.content_sha256) ?? null) : null;
+  const status = d.outcome === "WAIT" ? waitStatus(followUpsByWait(s.entries).get(e.receipt.content_sha256)) : null;
+  const statusParts = status ? waitStatusLine(status) : null;
+  const follow = followLine(e.receipt);
   const waitSeq = rec.approval?.wait ? sequenceOf(rec.approval.wait) : null;
   const prevEntry = s.entries.slice(0, idx).reverse().find((x) => x.receipt);
   const nextEntry = s.entries.slice(idx + 1).find((x) => x.receipt);
@@ -496,10 +532,15 @@ function detailView(seq: number): HTMLElement {
       h("h1", {}, `Decision #${seq}`),
       h("p", { class: "reason big" }, d.reason ?? ""),
       h("p", { class: "muted" }, formatTime(e.consensusTimestamp)),
-      approvedIn
-        ? h("p", { class: "outcome-note tone-good" }, "A person approved this WAIT in receipt ", receiptLink(approvedIn), ".")
+      statusParts
+        ? h(
+            "p",
+            { class: `outcome-note tone-${status!.kind === "executed" || status!.kind === "approved" ? "good" : "neutral"}` },
+            ...statusParts,
+            ".",
+          )
         : h("p", { class: `outcome-note tone-${outcomeTone(d.outcome)}` }, outcomeNote(d.outcome)),
-      waitSeq ? h("span", { class: "exec big" }, "Approves the WAIT in receipt ", receiptLink(waitSeq)) : null,
+      follow ? h("span", { class: "exec big" }, ...follow) : null,
       executionLine(e.receipt, "big"),
       d.outcome === "WAIT" && execution?.scheduleId
         ? h("span", { class: "exec big" }, "Held in Hedera schedule: ", scheduleLink(execution.scheduleId))
@@ -541,6 +582,13 @@ function detailView(seq: number): HTMLElement {
               ...d.infoPurchase,
               ...("costTinybar" in d.infoPurchase ? { costTinybar: formatTinybar(d.infoPurchase.costTinybar) } : {}),
             }),
+          )
+        : null,
+      d.approvers
+        ? section(
+            "Allowed approvers",
+            h("p", { class: "muted small-note" }, "Signed into this WAIT from the policy: only these keys can approve it."),
+            kvTable(d.approvers.map((a, i) => [`Approver ${i + 1}`, mono(shortHash(a, 6), a)] as [string, Child])),
           )
         : null,
       rec.approval
