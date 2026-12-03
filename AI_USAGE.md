@@ -22,6 +22,8 @@ with each change: one row per file or part.
 | web/ workspace setup (package.json, tsconfig.json), root workspaces entry | Wrote the setup | Chose a read-only page with no backend and no wallet |
 | web/src/config.ts, web/src/mirror.ts + test/mirror.test.ts | Wrote the code and tests: mirror node paging, chunk reassembly, base64 -> UTF-8 -> JSON | Defined the data source and config from the agent's interface; reviewed |
 | web/src/verify.ts, web/src/fixtures.ts + test/verify.test.ts | Wrote the code and tests: per-receipt and chain checks, dev fixtures signed with a throwaway key and one tampered receipt | Chose what Verify checks and the tampered-receipt demo; reviewed |
+| web/index.html, web/src/main.ts, web/src/style.css, web/.env.example | Wrote the page: decisions list, receipt detail, Verify panel (hash, signature, chain link, payer) | Chose the screens, what each one shows and the demo story; reviewed screenshots |
+| web/src/format.ts + test/format.test.ts | Wrote the code and tests | Reviewed |
 
 ## Origin of the receipt format
 
