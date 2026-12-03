@@ -43,7 +43,21 @@ export function hashscanTopicUrl(network: Network, topicId: string): string {
   return `https://hashscan.io/${network}/topic/${encodeURIComponent(topicId)}`;
 }
 
-/** Accepts a transaction id (0.0.x@s.n) or a consensus timestamp (s.n). */
-export function hashscanTransactionUrl(network: Network, txIdOrTimestamp: string): string {
-  return `https://hashscan.io/${network}/transaction/${encodeURIComponent(txIdOrTimestamp)}`;
+/**
+ * One HCS message, opened on HashScan as the transaction that submitted it.
+ * For a chunked message pass the first chunk's consensus_timestamp (s.n).
+ * HashScan has no /topic/{id}/message/{seq} page (it answers "Page Not
+ * Found"), so the link goes through /transaction/{consensus timestamp},
+ * which shows the topic, the payer and a Message tab.
+ */
+export function hashscanMessageUrl(network: Network, consensusTimestamp: string): string {
+  if (!/^\d+\.\d{1,9}$/.test(consensusTimestamp)) {
+    throw new Error(`not a consensus timestamp: ${consensusTimestamp}`);
+  }
+  return `https://hashscan.io/${network}/transaction/${consensusTimestamp}`;
+}
+
+/** A Hedera transaction, by transaction id (0.0.x@s.n). */
+export function hashscanTransactionUrl(network: Network, transactionId: string): string {
+  return `https://hashscan.io/${network}/transaction/${encodeURIComponent(transactionId)}`;
 }
