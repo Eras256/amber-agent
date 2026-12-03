@@ -10,7 +10,8 @@
     "test": "vitest run",
     "topic:create": "tsx src/cli/create-topic.ts",
     "receipt:selftest": "tsx src/cli/selftest-receipt.ts",
-    "loop": "tsx src/cli/loop.ts"
+    "loop": "tsx src/cli/loop.ts",
+    "setup:associate": "tsx src/cli/setup-associate.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
