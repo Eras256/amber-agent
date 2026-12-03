@@ -9,7 +9,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "topic:create": "tsx src/cli/create-topic.ts",
-    "receipt:selftest": "tsx src/cli/selftest-receipt.ts"
+    "receipt:selftest": "tsx src/cli/selftest-receipt.ts",
+    "loop": "tsx src/cli/loop.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
