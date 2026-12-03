@@ -4,6 +4,7 @@ import {
   buildReceipt,
   type DecisionRecord,
   policyHash,
+  sha256Hex,
   verifyChain,
   verifyReceipt,
 } from "../src/receipt/receipt.js";
@@ -30,6 +31,14 @@ function record(over: Partial<DecisionRecord["decision"]> = {}, prev?: string): 
     ...(prev ? { prev } : {}),
   };
 }
+
+describe("sha256Hex", () => {
+  it("matches the standard test vector (FIPS 180-2, 'abc')", () => {
+    expect(sha256Hex("abc")).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
+  });
+});
 
 describe("decision receipts", () => {
   it("builds a receipt that verifies", async () => {
