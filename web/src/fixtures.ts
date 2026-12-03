@@ -170,6 +170,13 @@ const STEPS: Step[] = [
     amountHbar: 240,
     followUp: 10,
   },
+  // A wrong, later follow-up for the first WAIT, which was already approved and executed:
+  // validly signed, but it contradicts the settlement. The page must warn, not hide it.
+  {
+    decision: { outcome: "EXPIRED", reason: "no approval within 900 s", proposal: swap(300, "take profit after +4% move") },
+    amountHbar: 300,
+    followUp: 1,
+  },
 ];
 
 export type Fixtures = {

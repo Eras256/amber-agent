@@ -3,7 +3,8 @@
 // All untrusted text goes through textContent (never innerHTML).
 
 import "./style.css";
-import { contentHash, type DecisionReceipt } from "../../agent/src/receipt/receipt.js";
+import { contentHash, type DecisionReceipt, verifyReceipt } from "../../agent/src/receipt/receipt.js";
+import { KNOWN_CAUSES } from "./annotations.js";
 import {
   hashscanAccountUrl,
   hashscanMessageUrl,
@@ -28,14 +29,17 @@ import { hero, howItWorks, REPO_URL, siteFooter, whyItMatters } from "./landing.
 import { assembleMessages, type Entry, fetchTopicMessages, type IncompleteMessage } from "./mirror.js";
 import { parseRoute } from "./routes.js";
 import {
+  type Conflict,
+  conflictingFollowUps,
   type EntryCheck,
   type FollowUp,
   followedWait,
   followUpsByWait,
   type Report,
+  resolveWait,
   verifyEntries,
+  type WaitResolution,
   type WaitStatus,
-  waitStatus,
 } from "./verify.js";
 
 type State = {
@@ -319,15 +323,60 @@ function followLine(r: DecisionReceipt): Child[] | null {
 }
 
 /** The small WAIT/follow-up line under the reason in the list. */
-function approvalLine(r: DecisionReceipt, followUps: Map<string, FollowUp[]>): HTMLElement | null {
-  const parts =
-    r.record.decision.outcome === "WAIT" ? waitStatusLine(waitStatus(followUps.get(r.content_sha256))) : followLine(r);
+function approvalLine(r: DecisionReceipt, seq: number, followUps: Map<string, FollowUp[]>, conflicts: Map<number, Conflict>): HTMLElement | null {
+  if (r.record.decision.outcome === "WAIT") {
+    const res = resolveWait(followUps.get(r.content_sha256));
+    const parts = waitStatusLine(res.status) ?? [];
+    for (const c of res.conflicting) parts.push(parts.length ? " · " : "", "conflicting follow-up ", receiptLink(c));
+    return parts.length ? h("span", { class: "exec small" }, ...parts) : null;
+  }
+  const conflict = conflicts.get(seq);
+  if (conflict) {
+    return h("span", { class: "exec small warn" }, "Conflicting follow-up to WAIT ", receiptLink(conflict.waitSequence));
+  }
+  const parts = followLine(r);
   return parts ? h("span", { class: "exec small" }, ...parts) : null;
+}
+
+/** "#29 (executed in #32)": the receipts that settled a WAIT. */
+function settledText(res: WaitResolution): Child[] {
+  const [first, second] = res.settledBy;
+  if (first === undefined) return ["-"];
+  const out: Child[] = [receiptLink(first)];
+  if (second !== undefined) out.push(" (executed in ", receiptLink(second), ")");
+  return out;
+}
+
+/** Plain-text warning on a later follow-up that contradicts how its WAIT was settled. */
+function conflictNotice(doc: DecisionReceipt, conflict: Conflict): HTMLElement {
+  let signedOk = false;
+  try {
+    signedOk = verifyReceipt(doc).ok;
+  } catch {
+    signedOk = false;
+  }
+  const cause = KNOWN_CAUSES[doc.content_sha256];
+  return h(
+    "div",
+    { class: "notice warn" },
+    h("strong", {}, "Conflicting follow-up. "),
+    "WAIT ",
+    receiptLink(conflict.waitSequence),
+    " was already settled by ",
+    ...settledText(conflict.resolution),
+    ". ",
+    signedOk
+      ? "This later receipt is validly signed but its statement is wrong"
+      : "This later receipt also contradicts that settlement",
+    cause ? `; cause: ${cause}.` : ".",
+    cause ? h("span", { class: "muted" }, " (team note)") : null,
+  );
 }
 
 function decisionsTable(entries: Entry[]): HTMLElement {
   const s = state!;
   const approvals = followUpsByWait(s.entries);
+  const conflicts = conflictingFollowUps(s.entries);
   const rows = entries.map((e) => {
     const r = e.receipt;
     const check = s.report?.checks.get(e.sequence);
@@ -353,7 +402,7 @@ function decisionsTable(entries: Entry[]): HTMLElement {
         { class: "reason" },
         r ? (r.record.decision.reason ?? "-") : (e.error ?? ""),
         r ? executionLine(r, "small") : null,
-        r ? approvalLine(r, approvals) : null,
+        r ? approvalLine(r, e.sequence, approvals, conflicts) : null,
       ),
       statusCell(check),
       h("td", {}, s.demo ? h("span", { class: "muted" }, "demo") : ext(hashscanMessageUrl(s.network, e.consensusTimestamp), "HashScan")),
@@ -533,8 +582,10 @@ function detailView(seq: number): HTMLElement {
   const rec = e.receipt.record;
   const d = rec.decision;
   const execution = rec.execution;
-  const status = d.outcome === "WAIT" ? waitStatus(followUpsByWait(s.entries).get(e.receipt.content_sha256)) : null;
+  const resolution = d.outcome === "WAIT" ? resolveWait(followUpsByWait(s.entries).get(e.receipt.content_sha256)) : null;
+  const status = resolution?.status ?? null;
   const statusParts = status ? waitStatusLine(status) : null;
+  const conflict = conflictingFollowUps(s.entries).get(seq) ?? null;
   const follow = followLine(e.receipt);
   const waitSeq = rec.approval?.wait ? sequenceOf(rec.approval.wait) : null;
   const prevEntry = s.entries.slice(0, idx).reverse().find((x) => x.receipt);
@@ -568,7 +619,16 @@ function detailView(seq: number): HTMLElement {
             ".",
           )
         : h("p", { class: `outcome-note tone-${outcomeTone(d.outcome)}` }, outcomeNote(d.outcome)),
-      follow ? h("span", { class: "exec big" }, ...follow) : null,
+      conflict ? conflictNotice(e.receipt, conflict) : follow ? h("span", { class: "exec big" }, ...follow) : null,
+      resolution?.conflicting.length
+        ? h(
+            "p",
+            { class: "notice warn" },
+            resolution.conflicting.length === 1 ? "A conflicting later receipt exists: " : "Conflicting later receipts exist: ",
+            ...resolution.conflicting.flatMap((c, i) => (i ? [", ", receiptLink(c)] : [receiptLink(c)])),
+            ". The first follow-up above is what settled this WAIT.",
+          )
+        : null,
       executionLine(e.receipt, "big"),
       d.outcome === "WAIT" && execution?.scheduleId
         ? h("span", { class: "exec big" }, "Held in Hedera schedule: ", scheduleLink(execution.scheduleId))
