@@ -1,0 +1,444 @@
+// Public decisions page. Read-only: it fetches public data and verifies it in
+// the browser. No wallet, no keys, nothing a visitor can trigger on-chain.
+// All untrusted text goes through textContent (never innerHTML).
+
+import "./style.css";
+import { contentHash, type DecisionReceipt } from "../../agent/src/receipt/receipt.js";
+import {
+  hashscanTopicUrl,
+  hashscanTransactionUrl,
+  type Network,
+  readConfig,
+} from "./config.js";
+import {
+  formatAmount,
+  formatTime,
+  inlineValue,
+  outcomeTone,
+  shortHash,
+} from "./format.js";
+import { assembleMessages, type Entry, fetchTopicMessages, type IncompleteMessage } from "./mirror.js";
+import { type EntryCheck, type Report, verifyEntries } from "./verify.js";
+
+type State = {
+  network: Network;
+  topicId: string;
+  agentAccount: string | null;
+  demo: boolean;
+  entries: Entry[];
+  incomplete: IncompleteMessage[];
+  report: Report | null;
+  tamperedSequence: number | null;
+};
+
+const app = document.getElementById("app")!;
+let state: State | null = null;
+
+// ---------- tiny DOM helper ----------
+
+type Child = Node | string | null | undefined | false;
+
+function h(tag: string, attrs: Record<string, string> = {}, ...children: Child[]): HTMLElement {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  for (const c of children) {
+    if (c === null || c === undefined || c === false) continue;
+    el.append(typeof c === "string" ? document.createTextNode(c) : c);
+  }
+  return el;
+}
+
+function ext(href: string, text: string): HTMLElement {
+  return h("a", { href, target: "_blank", rel: "noopener noreferrer" }, text);
+}
+
+function badge(outcome: string): HTMLElement {
+  return h("span", { class: `badge tone-${outcomeTone(outcome)}` }, outcome);
+}
+
+function mono(text: string, title = text): HTMLElement {
+  return h("code", { title }, text);
+}
+
+function kvTable(rows: [string, Child][]): HTMLElement {
+  return h(
+    "table",
+    { class: "kv" },
+    ...rows.map(([k, v]) => h("tr", {}, h("th", {}, k), h("td", {}, v))),
+  );
+}
+
+function objectTable(obj: Record<string, unknown>): HTMLElement {
+  return kvTable(Object.entries(obj).map(([k, v]) => [k, inlineValue(v)]));
+}
+
+function section(title: string, ...body: Child[]): HTMLElement {
+  return h("section", { class: "card" }, h("h2", {}, title), ...body);
+}
+
+// ---------- load ----------
+
+async function load(): Promise<void> {
+  const cfg = readConfig(import.meta.env);
+  if (cfg.topicId) {
+    const messages = await fetchTopicMessages(cfg.mirror, cfg.topicId);
+    const { entries, incomplete } = assembleMessages(messages);
+    state = {
+      network: cfg.network,
+      topicId: cfg.topicId,
+      agentAccount: cfg.agentAccount,
+      demo: false,
+      entries,
+      incomplete,
+      report: null,
+      tamperedSequence: null,
+    };
+    return;
+  }
+  if (import.meta.env.DEV) {
+    // Dev only: tree-shaken out of production builds.
+    const { makeFixtures } = await import("./fixtures.js");
+    const fx = await makeFixtures();
+    const { entries, incomplete } = assembleMessages(fx.messages);
+    state = {
+      network: cfg.network,
+      topicId: fx.topicId,
+      agentAccount: fx.agentAccount,
+      demo: true,
+      entries,
+      incomplete,
+      report: null,
+      tamperedSequence: fx.tamperedSequence,
+    };
+    return;
+  }
+  throw new Error("No HCS topic configured (VITE_AMBER_TOPIC_ID).");
+}
+
+function runVerify(): void {
+  if (!state) return;
+  state.report = verifyEntries(state.entries, state.agentAccount);
+  render();
+}
+
+// ---------- screens ----------
+
+function header(): HTMLElement {
+  const s = state!;
+  return h(
+    "header",
+    {},
+    h(
+      "a",
+      { href: "#/", class: "brand" },
+      h("span", { class: "logo", "aria-hidden": "true" }),
+      h("span", {}, "Amber"),
+    ),
+    h("p", { class: "tagline" }, "The model proposes, the policy decides, HCS proves it."),
+    h(
+      "p",
+      { class: "source" },
+      s.demo ? "Demo topic " : "HCS topic ",
+      s.demo ? mono(s.topicId) : ext(hashscanTopicUrl(s.network, s.topicId), s.topicId),
+      ` on ${s.network}`,
+      s.agentAccount ? " - agent account " : "",
+      s.agentAccount ? mono(s.agentAccount) : "",
+    ),
+    s.demo
+      ? h(
+          "p",
+          { class: "notice" },
+          "Demo data: these receipts were generated and signed in your browser with a throwaway key, " +
+            `then receipt #${s.tamperedSequence} was edited after signing. Press Verify to catch it.`,
+        )
+      : null,
+  );
+}
+
+function summary(): HTMLElement {
+  const s = state!;
+  const r = s.report;
+  const receipts = s.entries.filter((e) => e.receipt).length;
+  const failed = r ? [...r.checks.values()].filter((c) => !c.ok).length : 0;
+  let verdict: HTMLElement;
+  if (!r) {
+    verdict = h("span", { class: "verdict pending" }, "Not verified yet");
+  } else if (r.ok) {
+    verdict = h("span", { class: "verdict pass" }, `PASS - ${receipts} receipts, hashes, signatures and chain all check out`);
+  } else {
+    const parts = [
+      failed ? `${failed} receipt${failed === 1 ? "" : "s"} failed` : "",
+      r.chain.ok ? "" : "chain broken",
+      r.signers.length > 1 ? `${r.signers.length} different signer keys` : "",
+    ].filter(Boolean);
+    verdict = h("span", { class: "verdict fail" }, `FAIL - ${parts.join(", ")}`);
+  }
+  return h(
+    "div",
+    { class: "summary" },
+    h("button", { type: "button", id: "verify-all", class: "verify" }, r ? "Verify again" : "Verify all"),
+    verdict,
+  );
+}
+
+function statusCell(check: EntryCheck | undefined): HTMLElement {
+  if (!state!.report) return h("td", { class: "status muted" }, "-");
+  if (!check) return h("td", { class: "status muted" }, "n/a");
+  return h(
+    "td",
+    { class: `status ${check.ok ? "pass" : "fail"}`, title: problemsOf(check).join("\n") || "all checks pass" },
+    check.ok ? "PASS" : "FAIL",
+  );
+}
+
+function listView(): HTMLElement {
+  const s = state!;
+  const rows = [...s.entries].reverse().map((e) => {
+    const r = e.receipt;
+    const check = s.report?.checks.get(e.sequence);
+    const tx = e.transactionId ?? e.consensusTimestamp;
+    const open = `#/r/${e.sequence}`;
+    return h(
+      "tr",
+      { class: check && !check.ok ? "row-fail" : "" },
+      h("td", {}, h("a", { href: open }, `#${e.sequence}`)),
+      h("td", { class: "nowrap" }, formatTime(e.consensusTimestamp)),
+      h("td", {}, r ? badge(r.record.decision.outcome) : h("span", { class: "badge tone-neutral" }, "NOT A RECEIPT")),
+      h(
+        "td",
+        { class: "num" },
+        r ? `${formatAmount(r.record.intent.amount, r.record.intent.decimals)} ${r.record.intent.asset}` : "-",
+      ),
+      h("td", { class: "reason" }, r ? (r.record.decision.reason ?? "-") : (e.error ?? "")),
+      statusCell(check),
+      h("td", {}, s.demo ? h("span", { class: "muted" }, "demo") : ext(hashscanTransactionUrl(s.network, tx), "HashScan")),
+    );
+  });
+
+  return h(
+    "main",
+    {},
+    summary(),
+    s.incomplete.length
+      ? h("p", { class: "notice" }, `${s.incomplete.length} message(s) still waiting for chunks; they will appear once complete.`)
+      : null,
+    s.entries.length === 0
+      ? h("p", { class: "muted" }, "No decisions on this topic yet.")
+      : h(
+          "table",
+          { class: "decisions" },
+          h(
+            "thead",
+            {},
+            h("tr", {}, ...["#", "Time", "Outcome", "Amount", "Rule / reason", "Verify", "Proof"].map((t) => h("th", {}, t))),
+          ),
+          h("tbody", {}, ...rows),
+        ),
+  );
+}
+
+function problemsOf(c: EntryCheck): string[] {
+  const out = [...c.receipt.problems];
+  if (c.link === "broken") out.push("record.prev does not point at the previous receipt on the topic");
+  if (c.payerIsAgent === false) out.push("message was not paid by the agent account");
+  return out;
+}
+
+function verifyPanel(e: Entry & { receipt: DecisionReceipt }): HTMLElement {
+  const s = state!;
+  const check = s.report?.checks.get(e.sequence);
+  const button = h("button", { type: "button", id: "verify-one", class: "verify" }, check ? "Verify again" : "Verify this receipt");
+  if (!check) return h("div", { class: "verify-panel" }, button, h("span", { class: "verdict pending" }, "Not verified yet"));
+
+  let recomputed = "";
+  try {
+    recomputed = contentHash(e.receipt.record);
+  } catch (err) {
+    recomputed = `cannot hash: ${(err as Error).message}`;
+  }
+  const hashOk = recomputed === e.receipt.content_sha256;
+  const sigProblems = check.receipt.problems.filter((p) => /signature|agent\.key|statement/.test(p));
+  const other = check.receipt.problems.filter((p) => p !== "content_sha256 does not match the record" && !sigProblems.includes(p));
+
+  const line = (ok: boolean | null, label: string, detail: Child) =>
+    h(
+      "li",
+      { class: ok === null ? "skip" : ok ? "pass" : "fail" },
+      h("span", { class: "mark" }, ok === null ? "-" : ok ? "PASS" : "FAIL"),
+      h("span", { class: "label" }, label),
+      h("span", { class: "detail" }, detail),
+    );
+
+  return h(
+    "div",
+    { class: `verify-panel ${check.ok ? "ok" : "bad"}` },
+    button,
+    h("span", { class: `verdict ${check.ok ? "pass" : "fail"}` }, check.ok ? "PASS - this receipt is authentic and in place" : "FAIL - this receipt does not match what was signed"),
+    h(
+      "ul",
+      { class: "checks" },
+      line(
+        hashOk,
+        "Content hash",
+        h("span", {}, "stated ", mono(shortHash(e.receipt.content_sha256, 10), e.receipt.content_sha256), " / recomputed ", mono(shortHash(recomputed, 10), recomputed)),
+      ),
+      line(sigProblems.length === 0, "Signature", sigProblems.length ? sigProblems.join("; ") : `signed by ${shortHash(e.receipt.agent.key, 6)}`),
+      line(
+        check.link === "broken" ? false : check.link === "first" ? null : true,
+        "Chain link",
+        check.link === "first" ? "first receipt on the topic" : check.link === "ok" ? "prev matches the receipt before it" : "prev does not match the receipt before it",
+      ),
+      line(check.payerIsAgent, "Paid by agent", check.payerIsAgent === null ? "agent account not configured" : e.payer),
+      ...other.map((p) => line(false, "Format", p)),
+    ),
+  );
+}
+
+function detailView(seq: number): HTMLElement {
+  const s = state!;
+  const idx = s.entries.findIndex((x) => x.sequence === seq);
+  const e = s.entries[idx];
+  const back = h("p", {}, h("a", { href: "#/" }, "<- All decisions"));
+  if (!e) return h("main", {}, back, h("p", {}, `No message #${seq} on this topic.`));
+  if (!e.receipt) {
+    return h("main", {}, back, section(`Message #${seq}`, h("p", {}, e.error ?? ""), h("pre", {}, e.text ?? "")));
+  }
+  const withReceipt = e as Entry & { receipt: DecisionReceipt };
+  const rec = e.receipt.record;
+  const d = rec.decision;
+  const execution = (rec as { execution?: { transactionId?: string } }).execution;
+  const prevEntry = s.entries.slice(0, idx).reverse().find((x) => x.receipt);
+  const nextEntry = s.entries.slice(idx + 1).find((x) => x.receipt);
+
+  const nav = h(
+    "p",
+    { class: "nav" },
+    prevEntry ? h("a", { href: `#/r/${prevEntry.sequence}` }, `<- #${prevEntry.sequence}`) : h("span", {}, ""),
+    h("a", { href: "#/" }, "All decisions"),
+    nextEntry ? h("a", { href: `#/r/${nextEntry.sequence}` }, `#${nextEntry.sequence} ->`) : h("span", {}, ""),
+  );
+
+  return h(
+    "main",
+    {},
+    nav,
+    h(
+      "div",
+      { class: "detail-head" },
+      badge(d.outcome),
+      h("h1", {}, `Decision #${seq}`),
+      h("p", { class: "reason big" }, d.reason ?? ""),
+      h("p", { class: "muted" }, formatTime(e.consensusTimestamp)),
+    ),
+    verifyPanel(withReceipt),
+    h(
+      "div",
+      { class: "grid" },
+      section(
+        "Rule applied",
+        kvTable([
+          ["Outcome", badge(d.outcome)],
+          ["Reason", d.reason ?? "-"],
+          ["Policy version", d.policyVersion ?? "-"],
+          ["Policy hash", d.policyHash ? mono(shortHash(d.policyHash, 10), d.policyHash) : "-"],
+        ]),
+      ),
+      section(
+        "Intent",
+        kvTable([
+          ["Amount", `${formatAmount(rec.intent.amount, rec.intent.decimals)} ${rec.intent.asset}`],
+          ["Method", rec.intent.method],
+          ["To", rec.intent.to],
+          ["From", mono(shortHash(rec.intent.from, 6), rec.intent.from)],
+          ["Network", rec.intent.network],
+          ["Nonce", rec.intent.nonce],
+        ]),
+      ),
+      d.proposal ? section("Model proposal", objectTable(d.proposal)) : null,
+      d.forecast ? section("Forecast", objectTable(d.forecast)) : null,
+      d.infoPurchase ? section("Info purchase", objectTable(d.infoPurchase)) : null,
+      rec.approval
+        ? section(
+            "Human approval",
+            kvTable([
+              ["By", mono(shortHash(rec.approval.by, 6), rec.approval.by)],
+              ["At", rec.approval.at],
+              ["Signature", mono(shortHash(rec.approval.signature, 10), rec.approval.signature)],
+            ]),
+          )
+        : null,
+      execution?.transactionId
+        ? section(
+            "Execution",
+            kvTable([
+              [
+                "Transaction",
+                s.demo
+                  ? mono(execution.transactionId)
+                  : ext(hashscanTransactionUrl(s.network, execution.transactionId), execution.transactionId),
+              ],
+            ]),
+          )
+        : null,
+      section(
+        "Chain",
+        kvTable([
+          ["content_sha256", mono(shortHash(e.receipt.content_sha256, 10), e.receipt.content_sha256)],
+          [
+            "prev",
+            rec.prev
+              ? prevEntry
+                ? h("span", {}, mono(shortHash(rec.prev, 10), rec.prev), " ", h("a", { href: `#/r/${prevEntry.sequence}` }, `(#${prevEntry.sequence})`))
+                : mono(shortHash(rec.prev, 10), rec.prev)
+              : "- (first receipt)",
+          ],
+          ["Signer", mono(shortHash(e.receipt.agent.key, 6), e.receipt.agent.key)],
+          ["Statement", mono(shortHash(e.receipt.agent.statement, 14), e.receipt.agent.statement)],
+        ]),
+      ),
+      section(
+        "HCS message",
+        kvTable([
+          ["Sequence", String(e.sequence)],
+          ["Consensus time", e.consensusTimestamp],
+          ["Payer", e.payer],
+          ["Chunks", String(e.chunks)],
+          ["Proof", s.demo ? "demo data, not on HCS" : ext(hashscanTransactionUrl(s.network, e.transactionId ?? e.consensusTimestamp), "View on HashScan")],
+        ]),
+      ),
+    ),
+    h("details", { class: "raw" }, h("summary", {}, "Raw receipt JSON"), h("pre", {}, JSON.stringify(e.receipt, null, 2))),
+  );
+}
+
+// ---------- routing ----------
+
+function render(): void {
+  if (!state) return;
+  const m = /^#\/r\/(\d+)$/.exec(location.hash);
+  const view = m ? detailView(Number(m[1])) : listView();
+  app.replaceChildren(header(), view, footer());
+  document.getElementById("verify-all")?.addEventListener("click", runVerify);
+  document.getElementById("verify-one")?.addEventListener("click", runVerify);
+}
+
+function footer(): HTMLElement {
+  return h(
+    "footer",
+    {},
+    "Read-only page: everything above is read from the public mirror node and checked in your browser. ",
+    "Experimental; trades only its own team funds; not financial advice.",
+  );
+}
+
+window.addEventListener("hashchange", () => {
+  render();
+  window.scrollTo(0, 0);
+});
+
+app.replaceChildren(h("p", { class: "muted loading" }, "Loading decisions..."));
+load().then(render, (err: unknown) => {
+  app.replaceChildren(
+    h("p", { class: "notice error" }, `Could not load decisions: ${(err as Error).message}`),
+  );
+});
