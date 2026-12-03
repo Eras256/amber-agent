@@ -24,6 +24,7 @@ describe("format", () => {
       expect(outcomeNote(o)).toMatch(/No transaction was sent/);
     }
     expect(outcomeNote("WAIT")).toMatch(/human approval/);
+    expect(outcomeNote("HOLD")).toBe("The model proposed no action, so there was nothing to sign.");
     expect(outcomeNote("SIGNED")).toMatch(/signed and sent/);
     expect(outcomeNote("SOMETHING")).toBe("Unknown outcome.");
   });
@@ -40,7 +41,7 @@ describe("format", () => {
   });
 
   it("maps outcomes to tones", () => {
-    expect(["SIGNED", "ALLOW", "WAIT", "DENY", "EXPIRED"].map(outcomeTone)).toEqual(["good", "good", "wait", "bad", "neutral"]);
+    expect(["SIGNED", "ALLOW", "WAIT", "DENY", "EXPIRED", "HOLD"].map(outcomeTone)).toEqual(["good", "good", "wait", "bad", "neutral", "neutral"]);
   });
 
   it("renders values inline", () => {
