@@ -27,6 +27,7 @@ type Step = {
   amountHbar: number;
   approval?: boolean;
   execution?: boolean;
+  labels?: string[];
 };
 
 const STEPS: Step[] = [
@@ -83,6 +84,31 @@ const STEPS: Step[] = [
     },
     amountHbar: 120,
     execution: true,
+    labels: ["scripted"],
+  },
+  {
+    decision: {
+      outcome: "MALFORMED",
+      reason: "model output did not match the proposal schema: amountHbar is missing",
+      proposal: { action: "swap", sell: "HBAR", buy: "USDC", rationale: "trend up" },
+    },
+    amountHbar: 0,
+    labels: ["scripted"],
+  },
+  {
+    decision: {
+      outcome: "ENGINE_ERROR",
+      reason: "price feed did not answer within 10 s; no proposal was requested",
+    },
+    amountHbar: 0,
+  },
+  {
+    decision: {
+      outcome: "EXPIRED",
+      reason: "an ALLOWED for 80 HBAR was not used within its 2 minute window",
+      proposal: { action: "swap", sell: "HBAR", buy: "USDC", amountHbar: "80", rationale: "small trend-following buy" },
+    },
+    amountHbar: 80,
   },
 ];
 
@@ -105,21 +131,27 @@ export async function makeFixtures(now = Date.now()): Promise<Fixtures> {
   for (const [i, step] of STEPS.entries()) {
     const prev = signed[i - 1]?.content_sha256;
     const record: DecisionRecord & { execution?: { transactionId: string } } = {
-      decision: { policyVersion: "rules-v1", policyHash: ph, forecast: forecast(i), ...step.decision },
+      decision: {
+        policyVersion: "rules-v1",
+        policyHash: ph,
+        // A failed price feed means there was nothing to forecast.
+        ...(step.decision.outcome === "ENGINE_ERROR" ? {} : { forecast: forecast(i) }),
+        ...step.decision,
+      },
       intent: {
         amount: String(step.amountHbar * 1e8),
         asset: "HBAR",
         contextHash: "0".repeat(63) + String(i),
         decimals: 8,
         from: wallet.address,
-        method: step.decision.proposal?.action === "hold" ? "none" : "swapExactETHForTokens",
+        method: step.decision.proposal?.action === "swap" ? "swapExactETHForTokens" : "none",
         network: "eip155:296",
         nonce: String(i + 1),
         payloadHash: "f".repeat(63) + String(i),
         resource: "0.0.19264",
         to: "0.0.19264",
       },
-      labels: ["demo"],
+      labels: ["demo", ...(step.labels ?? [])],
       ...(prev ? { prev } : {}),
     };
     if (step.approval) {

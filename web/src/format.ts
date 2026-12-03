@@ -57,6 +57,33 @@ export function outcomeTone(outcome: Outcome | string): Tone {
   }
 }
 
+/** What an outcome means for the visitor, in one plain sentence. */
+export function outcomeNote(outcome: string): string {
+  switch (outcome) {
+    case "SIGNED":
+      return "The policy allowed it and the agent signed and sent the transaction.";
+    case "ALLOWED":
+      return "The policy allowed this transaction.";
+    case "WAIT":
+      return "Waiting for human approval. Nothing is sent unless a person approves it before it expires.";
+    case "DENY":
+      return "The policy refused the proposal. No transaction was sent.";
+    case "EXPIRED":
+      return "An earlier ALLOWED or WAIT ran out of time before it was used. No transaction was sent.";
+    case "MALFORMED":
+      return "The model's answer could not be used as a proposal. No transaction was sent.";
+    case "ENGINE_ERROR":
+      return "The agent hit an error before it could decide. No transaction was sent.";
+    default:
+      return "Unknown outcome.";
+  }
+}
+
+/** Receipts whose proposal was pre-written for testing instead of a live model call. */
+export function isScripted(labels: readonly string[] | undefined): boolean {
+  return labels?.includes("scripted") ?? false;
+}
+
 /** One-line rendering of a value inside a key/value table. */
 export function inlineValue(v: unknown): string {
   if (v === null || v === undefined) return "-";

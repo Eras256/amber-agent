@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { consensusDate, formatAmount, formatTinybar, inlineValue, outcomeTone, shortHash } from "../src/format.js";
+import { consensusDate, formatAmount, formatTinybar, inlineValue, isScripted, outcomeNote, outcomeTone, shortHash } from "../src/format.js";
 
 describe("format", () => {
   it("reads consensus timestamps", () => {
@@ -17,6 +17,21 @@ describe("format", () => {
     expect(formatTinybar("5000000")).toBe("0.05 HBAR (5000000 tinybar)");
     expect(formatTinybar("0")).toBe("0 HBAR (0 tinybar)");
     expect(formatTinybar(undefined)).toBe("-");
+  });
+
+  it("explains every outcome, saying when nothing was sent", () => {
+    for (const o of ["DENY", "EXPIRED", "MALFORMED", "ENGINE_ERROR"]) {
+      expect(outcomeNote(o)).toMatch(/No transaction was sent/);
+    }
+    expect(outcomeNote("WAIT")).toMatch(/human approval/);
+    expect(outcomeNote("SIGNED")).toMatch(/signed and sent/);
+    expect(outcomeNote("SOMETHING")).toBe("Unknown outcome.");
+  });
+
+  it("spots scripted receipts by label", () => {
+    expect(isScripted(["demo", "scripted"])).toBe(true);
+    expect(isScripted(["selftest"])).toBe(false);
+    expect(isScripted(undefined)).toBe(false);
   });
 
   it("shortens long hashes only", () => {

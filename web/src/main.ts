@@ -12,7 +12,16 @@ import {
   readConfig,
 } from "./config.js";
 import { badge, type Child, ext, h, mono } from "./dom.js";
-import { formatAmount, formatTime, formatTinybar, inlineValue, shortHash } from "./format.js";
+import {
+  formatAmount,
+  formatTime,
+  formatTinybar,
+  inlineValue,
+  isScripted,
+  outcomeNote,
+  outcomeTone,
+  shortHash,
+} from "./format.js";
 import { hero, howItWorks, REPO_URL, siteFooter, whyItMatters } from "./landing.js";
 import { assembleMessages, type Entry, fetchTopicMessages, type IncompleteMessage } from "./mirror.js";
 import { parseRoute } from "./routes.js";
@@ -193,6 +202,32 @@ function statusCell(check: EntryCheck | undefined): HTMLElement {
   );
 }
 
+function scriptedTag(): HTMLElement {
+  return h(
+    "span",
+    { class: "tag", title: "The proposal was pre-written for testing, not a live model call." },
+    "SCRIPTED",
+  );
+}
+
+function executionOf(r: DecisionReceipt): string | null {
+  const tx = (r.record as { execution?: { transactionId?: unknown } }).execution?.transactionId;
+  return typeof tx === "string" && tx ? tx : null;
+}
+
+/** "Swap transaction: <HashScan link>" for receipts that carry record.execution.transactionId. */
+function executionLine(r: DecisionReceipt, size: "small" | "big"): HTMLElement | null {
+  const tx = executionOf(r);
+  if (!tx) return null;
+  const s = state!;
+  return h(
+    "span",
+    { class: `exec ${size}` },
+    "Swap transaction: ",
+    s.demo ? mono(tx) : ext(hashscanTransactionUrl(s.network, tx), size === "small" ? shortHash(tx, 12) : tx),
+  );
+}
+
 function decisionsTable(entries: Entry[]): HTMLElement {
   const s = state!;
   const rows = entries.map((e) => {
@@ -204,13 +239,23 @@ function decisionsTable(entries: Entry[]): HTMLElement {
       { class: check && !check.ok ? "row-fail" : "" },
       h("td", {}, h("a", { href: open }, `#${e.sequence}`)),
       h("td", { class: "nowrap col-time" }, formatTime(e.consensusTimestamp)),
-      h("td", {}, r ? badge(r.record.decision.outcome) : h("span", { class: "badge tone-neutral" }, "NOT A RECEIPT")),
+      h(
+        "td",
+        { class: "outcome" },
+        r ? badge(r.record.decision.outcome) : h("span", { class: "badge tone-neutral" }, "NOT A RECEIPT"),
+        r && isScripted(r.record.labels) ? scriptedTag() : null,
+      ),
       h(
         "td",
         { class: "num col-amount" },
         r ? `${formatAmount(r.record.intent.amount, r.record.intent.decimals)} ${r.record.intent.asset}` : "-",
       ),
-      h("td", { class: "reason" }, r ? (r.record.decision.reason ?? "-") : (e.error ?? "")),
+      h(
+        "td",
+        { class: "reason" },
+        r ? (r.record.decision.reason ?? "-") : (e.error ?? ""),
+        r ? executionLine(r, "small") : null,
+      ),
       statusCell(check),
       h("td", {}, s.demo ? h("span", { class: "muted" }, "demo") : ext(hashscanMessageUrl(s.network, e.consensusTimestamp), "HashScan")),
     );
@@ -392,10 +437,15 @@ function detailView(seq: number): HTMLElement {
     h(
       "div",
       { class: "detail-head" },
-      badge(d.outcome),
+      h("div", { class: "badges" }, badge(d.outcome), isScripted(rec.labels) ? scriptedTag() : null),
       h("h1", {}, `Decision #${seq}`),
       h("p", { class: "reason big" }, d.reason ?? ""),
       h("p", { class: "muted" }, formatTime(e.consensusTimestamp)),
+      h("p", { class: `outcome-note tone-${outcomeTone(d.outcome)}` }, outcomeNote(d.outcome)),
+      executionLine(e.receipt, "big"),
+      isScripted(rec.labels)
+        ? h("p", { class: "notice" }, "Scripted: the proposal in this receipt was pre-written for testing, not a live model call.")
+        : null,
     ),
     verifyPanel(withReceipt),
     h(
