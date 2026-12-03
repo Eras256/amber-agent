@@ -1,0 +1,189 @@
+// Dev-only demo data, used while the agent's HCS topic does not exist yet.
+// Receipts are signed in memory with a throwaway Wallet.createRandom() key
+// that is never stored or printed, then encoded exactly like mirror node
+// rows (base64, chunked above 1024 bytes) so the real decode path runs.
+// One receipt is edited after signing, to show what Verify does with a
+// tampered record.
+
+import { Wallet } from "ethers";
+import {
+  buildReceipt,
+  type DecisionReceipt,
+  type DecisionRecord,
+  policyHash,
+} from "../../agent/src/receipt/receipt.js";
+import { bytesToBase64, type MirrorMessage } from "./mirror.js";
+
+export const FIXTURE_TOPIC_ID = "0.0.1001";
+export const FIXTURE_AGENT_ACCOUNT = "0.0.5005";
+/** Index (0-based) of the receipt that is edited after signing: a refusal rewritten as ALLOWED. */
+export const FIXTURE_TAMPERED_INDEX = 2;
+
+const CHUNK_BYTES = 1024;
+const POLICY = { maxAmountHbar: "500", approvalAboveHbar: "200", allowlist: ["0.0.19264"] };
+
+type Step = {
+  decision: DecisionRecord["decision"];
+  amountHbar: number;
+  approval?: boolean;
+  execution?: boolean;
+};
+
+const STEPS: Step[] = [
+  {
+    decision: {
+      outcome: "DENY",
+      reason: "amount 750 HBAR is above the per-trade cap of 500 HBAR",
+      proposal: { action: "swap", sell: "HBAR", buy: "USDC", amountHbar: "750", rationale: "trend up, volatility low" },
+    },
+    amountHbar: 750,
+  },
+  {
+    decision: {
+      outcome: "WAIT",
+      reason: "amount 300 HBAR is above 200 HBAR: waiting for human approval",
+      proposal: { action: "swap", sell: "HBAR", buy: "USDC", amountHbar: "300", rationale: "take profit after +4% move" },
+    },
+    amountHbar: 300,
+  },
+  {
+    decision: {
+      outcome: "DENY",
+      reason: "model proposed hold: forecast confidence below 0.55",
+      proposal: { action: "hold", rationale: "mixed signals" },
+    },
+    amountHbar: 0,
+  },
+  {
+    decision: {
+      outcome: "ALLOWED",
+      reason: "human approved the waiting 300 HBAR swap",
+      proposal: { action: "swap", sell: "HBAR", buy: "USDC", amountHbar: "300", rationale: "take profit after +4% move" },
+    },
+    amountHbar: 300,
+    approval: true,
+  },
+  {
+    decision: {
+      outcome: "SIGNED",
+      reason: "within limits: 120 HBAR ≤ 200 HBAR, recipient on allowlist",
+      proposal: { action: "swap", sell: "HBAR", buy: "USDC", amountHbar: "120", rationale: "trend up, volatility low" },
+      infoPurchase: { source: "market-data feed", item: "1h HBAR/USD candles", priceHbar: "0.05", paid: true },
+    },
+    amountHbar: 120,
+    execution: true,
+  },
+];
+
+export type Fixtures = {
+  topicId: string;
+  agentAccount: string;
+  messages: MirrorMessage[];
+  /** The receipts as signed, before any tampering. */
+  signed: DecisionReceipt[];
+  /** sequence_number (first chunk) of the tampered receipt. */
+  tamperedSequence: number;
+};
+
+export async function makeFixtures(now = Date.now()): Promise<Fixtures> {
+  const wallet = Wallet.createRandom();
+  const approver = Wallet.createRandom();
+  const ph = policyHash(POLICY);
+  const signed: DecisionReceipt[] = [];
+
+  for (const [i, step] of STEPS.entries()) {
+    const prev = signed[i - 1]?.content_sha256;
+    const record: DecisionRecord & { execution?: { transactionId: string } } = {
+      decision: { policyVersion: "rules-v1", policyHash: ph, forecast: forecast(i), ...step.decision },
+      intent: {
+        amount: String(step.amountHbar * 1e8),
+        asset: "HBAR",
+        contextHash: "0".repeat(63) + String(i),
+        decimals: 8,
+        from: wallet.address,
+        method: step.decision.proposal?.action === "hold" ? "none" : "swapExactETHForTokens",
+        network: "eip155:296",
+        nonce: String(i + 1),
+        payloadHash: "f".repeat(63) + String(i),
+        resource: "0.0.19264",
+        to: "0.0.19264",
+      },
+      labels: ["demo"],
+      ...(prev ? { prev } : {}),
+    };
+    if (step.approval) {
+      const waiting = signed[1]!;
+      record.approval = {
+        by: approver.address,
+        at: new Date(now - 30 * 60_000).toISOString(),
+        signature: await approver.signMessage(`amber-approve-v1:${waiting.content_sha256}`),
+      };
+    }
+    if (step.execution) {
+      record.execution = { transactionId: `${FIXTURE_AGENT_ACCOUNT}@${seconds(now - 5 * 60_000)}` };
+    }
+    signed.push(await buildReceipt(record, wallet));
+  }
+
+  // What is published: a copy where one refusal was rewritten after signing.
+  const published = signed.map((r) => structuredClone(r));
+  const tampered = published[FIXTURE_TAMPERED_INDEX]!;
+  tampered.record.decision.outcome = "ALLOWED";
+  tampered.record.decision.reason = "within limits";
+
+  const messages: MirrorMessage[] = [];
+  let tamperedSequence = 0;
+  published.forEach((receipt, i) => {
+    const sequence = messages.length + 1;
+    if (i === FIXTURE_TAMPERED_INDEX) tamperedSequence = sequence;
+    messages.push(...encode(receipt, sequence, now - (published.length - i) * 10 * 60_000));
+  });
+  return {
+    topicId: FIXTURE_TOPIC_ID,
+    agentAccount: FIXTURE_AGENT_ACCOUNT,
+    messages,
+    signed,
+    tamperedSequence,
+  };
+}
+
+/** Encodes a receipt as mirror node rows, split in 1024-byte chunks like the SDK. */
+export function encode(receipt: DecisionReceipt, firstSequence: number, atMs: number): MirrorMessage[] {
+  const bytes = new TextEncoder().encode(JSON.stringify(receipt));
+  const total = Math.max(1, Math.ceil(bytes.length / CHUNK_BYTES));
+  const validStart = seconds(atMs - 2000);
+  return Array.from({ length: total }, (_, k) => ({
+    consensus_timestamp: seconds(atMs + k * 1000),
+    message: bytesToBase64(bytes.subarray(k * CHUNK_BYTES, (k + 1) * CHUNK_BYTES)),
+    payer_account_id: FIXTURE_AGENT_ACCOUNT,
+    sequence_number: firstSequence + k,
+    topic_id: FIXTURE_TOPIC_ID,
+    chunk_info: {
+      initial_transaction_id: {
+        account_id: FIXTURE_AGENT_ACCOUNT,
+        nonce: 0,
+        scheduled: false,
+        transaction_valid_start: validStart,
+      },
+      number: k + 1,
+      total,
+    },
+  }));
+}
+
+function forecast(i: number): Record<string, unknown> {
+  const base = 0.071 + i * 0.0007;
+  return {
+    pair: "HBAR/USD",
+    horizon: "1h",
+    trend: i === 2 ? "flat" : "up",
+    confidence: i === 2 ? 0.51 : 0.64,
+    volatility: 0.018,
+    // 24 hourly closes: makes most receipts larger than one 1024-byte chunk.
+    closes: Array.from({ length: 24 }, (_, h) => Number((base + Math.sin(h / 3) * 0.0015).toFixed(5))),
+  };
+}
+
+function seconds(ms: number): string {
+  return `${Math.floor(ms / 1000)}.${String((ms % 1000) * 1_000_000).padStart(9, "0")}`;
+}

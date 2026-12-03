@@ -19,5 +19,8 @@ with each change: one row per file or part.
 | agent/ workspace setup, agent/src/config.ts + test | Wrote the code and tests | Chose the stack; decided that the model is set by config and mainnet is off by default |
 | agent/src/receipt/canonical.ts + test | Wrote the code and tests | Reviewed |
 | agent/src/receipt/receipt.ts + test | Wrote the code and tests from the public nirium-decision-v1 spec and the team's extensions | Chose the receipt fields and extensions (prev, policyHash, forecast, proposal, infoPurchase, approval) |
+| web/ workspace setup (package.json, tsconfig.json), root workspaces entry | Wrote the setup | Chose a read-only page with no backend and no wallet |
+| web/src/config.ts, web/src/mirror.ts + test/mirror.test.ts | Wrote the code and tests: mirror node paging, chunk reassembly, base64 -> UTF-8 -> JSON | Defined the data source and config from the agent's interface; reviewed |
+| web/src/verify.ts, web/src/fixtures.ts + test/verify.test.ts | Wrote the code and tests: per-receipt and chain checks, dev fixtures signed with a throwaway key and one tampered receipt | Chose what Verify checks and the tampered-receipt demo; reviewed |
 
 Rows for the code are added as each part lands.
