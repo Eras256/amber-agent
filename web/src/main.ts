@@ -5,6 +5,7 @@
 import "./style.css";
 import { contentHash, type DecisionReceipt } from "../../agent/src/receipt/receipt.js";
 import {
+  hashscanAccountUrl,
   hashscanMessageUrl,
   hashscanScheduleUrl,
   hashscanTopicUrl,
@@ -223,6 +224,33 @@ function scriptedTag(): HTMLElement {
 function txLink(tx: string): HTMLElement {
   const s = state!;
   return s.demo ? mono(tx) : ext(hashscanTransactionUrl(s.network, tx), tx);
+}
+
+function accountLink(id: string): HTMLElement {
+  const s = state!;
+  try {
+    return s.demo ? mono(id) : ext(hashscanAccountUrl(s.network, id), id);
+  } catch {
+    return mono(id); // not a 0.0.N id: show it, do not link it
+  }
+}
+
+const INFO_KNOWN = ["decision", "reason", "costTinybar", "source", "payTo", "settlementTx", "refused", "failed"];
+
+/** decision.infoPurchase: the buy/skip choice and, for x402 purchases, who was paid and how it settled. */
+function infoPurchaseTable(ip: Record<string, unknown>): HTMLElement {
+  const text = (v: unknown) => (typeof v === "string" ? v : inlineValue(v));
+  const rows: [string, Child][] = [];
+  if (ip.decision !== undefined) rows.push(["Decision", text(ip.decision)]);
+  if (ip.reason !== undefined) rows.push(["Reason", text(ip.reason)]);
+  if (ip.costTinybar !== undefined) rows.push(["Cost", formatTinybar(ip.costTinybar)]);
+  if (ip.source !== undefined) rows.push(["Source", text(ip.source)]);
+  if (typeof ip.payTo === "string" && ip.payTo) rows.push(["Seller (payTo)", accountLink(ip.payTo)]);
+  if (typeof ip.settlementTx === "string" && ip.settlementTx) rows.push(["Settlement", txLink(ip.settlementTx)]);
+  if (ip.refused !== undefined) rows.push(["Refused", h("span", { class: "flag" }, text(ip.refused))]);
+  if (ip.failed !== undefined) rows.push(["Failed", h("span", { class: "flag" }, text(ip.failed))]);
+  for (const [k, v] of Object.entries(ip)) if (!INFO_KNOWN.includes(k)) rows.push([k, inlineValue(v)]);
+  return kvTable(rows);
 }
 
 function scheduleLink(id: string): HTMLElement {
@@ -578,10 +606,7 @@ function detailView(seq: number): HTMLElement {
       d.infoPurchase
         ? section(
             "Info purchase",
-            objectTable({
-              ...d.infoPurchase,
-              ...("costTinybar" in d.infoPurchase ? { costTinybar: formatTinybar(d.infoPurchase.costTinybar) } : {}),
-            }),
+            infoPurchaseTable(d.infoPurchase),
           )
         : null,
       d.approvers
