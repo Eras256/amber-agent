@@ -138,13 +138,44 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
 
   state.nonce += 1;
   const record = buildRecord({ state, deps, f, infoNeed, infoPurchase, result, proposal, outcome, reason, hash, now });
+  if (outcome === "WAIT") record.decision.approvers = [...deps.policy.allowApprovers];
+  const r = await publishAndMaybeExecute(record, planned, state, deps, now);
+  if (outcome === "WAIT" && proposal?.action === "swap") {
+    state.pending.push({
+      waitHash: r.receipt.content_sha256,
+      waitDoc: r.receipt,
+      action: { kind: "swap", tokenOut: proposal.tokenOut ?? "", payTo: deps.router, amountTinybar: proposal.amountTinybar },
+      createdAtMs: now,
+      expiresAtMs: now + deps.policy.waitExpiresMs,
+    });
+  }
+  return r;
+}
+
+/**
+ * Publishes the decision receipt. If it is ALLOWED with a planned swap (bound
+ * through payloadHash), signs and submits exactly that swap and publishes a
+ * SIGNED receipt (or ENGINE_ERROR) chained to it. Spend and the rate limit
+ * move only after a confirmed execution. Shared by fresh decisions and by
+ * approved WAITs, so both take the same path.
+ */
+export async function publishAndMaybeExecute(
+  record: DecisionRecord,
+  planned: Planned | null,
+  state: LoopState,
+  deps: Pick<TickDeps, "signer" | "publish" | "executor">,
+  now: number,
+): Promise<Extract<TickResult, { status: "published" }>> {
   if (planned) record.intent.payloadHash = planned.payloadHash;
+  if (state.prev) record.prev = state.prev;
   const doc = await buildReceipt(record, deps.signer);
   const published = await deps.publish(doc);
   state.prev = doc.content_sha256;
-  if (!planned || !deps.executor) return { status: "published", outcome, reason, ...published, receipt: doc };
+  const outcome = record.decision.outcome;
+  if (!planned || !deps.executor || outcome !== "ALLOWED") {
+    return { status: "published", outcome, reason: record.decision.reason ?? "", ...published, receipt: doc };
+  }
 
-  // Sign and submit exactly the planned swap; record what happened either way.
   let follow: DecisionRecord;
   try {
     const ex = await deps.executor.execute(planned);
@@ -166,8 +197,13 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
   const followDoc = await buildReceipt(follow, deps.signer);
   const followPub = await deps.publish(followDoc);
   state.prev = followDoc.content_sha256;
-  const fo = follow.decision.outcome;
-  return { status: "published", outcome: fo, reason: follow.decision.reason ?? "", ...followPub, receipt: followDoc };
+  return {
+    status: "published",
+    outcome: follow.decision.outcome,
+    reason: follow.decision.reason ?? "",
+    ...followPub,
+    receipt: followDoc,
+  };
 }
 
 function buildRecord(a: {
