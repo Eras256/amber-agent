@@ -6,6 +6,7 @@ import "./style.css";
 import { contentHash, type DecisionReceipt } from "../../agent/src/receipt/receipt.js";
 import {
   hashscanMessageUrl,
+  hashscanScheduleUrl,
   hashscanTopicUrl,
   hashscanTransactionUrl,
   type Network,
@@ -25,7 +26,7 @@ import {
 import { hero, howItWorks, REPO_URL, siteFooter, whyItMatters } from "./landing.js";
 import { assembleMessages, type Entry, fetchTopicMessages, type IncompleteMessage } from "./mirror.js";
 import { parseRoute } from "./routes.js";
-import { type EntryCheck, type Report, verifyEntries } from "./verify.js";
+import { approvalsByWait, type EntryCheck, type Report, verifyEntries } from "./verify.js";
 
 type State = {
   network: Network;
@@ -210,9 +211,22 @@ function scriptedTag(): HTMLElement {
   );
 }
 
+function txLink(tx: string): HTMLElement {
+  const s = state!;
+  return s.demo ? mono(tx) : ext(hashscanTransactionUrl(s.network, tx), tx);
+}
+
+function scheduleLink(id: string): HTMLElement {
+  const s = state!;
+  try {
+    return s.demo ? mono(id) : ext(hashscanScheduleUrl(s.network, id), id);
+  } catch {
+    return mono(id); // not a 0.0.N id: show it, do not link it
+  }
+}
+
 function executionOf(r: DecisionReceipt): string | null {
-  const tx = (r.record as { execution?: { transactionId?: unknown } }).execution?.transactionId;
-  return typeof tx === "string" && tx ? tx : null;
+  return r.record.execution?.transactionId || null;
 }
 
 /** "Swap transaction: <HashScan link>" for receipts that carry record.execution.transactionId. */
@@ -228,8 +242,32 @@ function executionLine(r: DecisionReceipt, size: "small" | "big"): HTMLElement |
   );
 }
 
+/** Sequence of the receipt whose content_sha256 is `hash`, if it is on this topic. */
+function sequenceOf(hash: string): number | null {
+  return state!.entries.find((x) => x.receipt?.content_sha256 === hash)?.sequence ?? null;
+}
+
+function receiptLink(seq: number): HTMLElement {
+  return h("a", { href: `#/r/${seq}` }, `#${seq}`);
+}
+
+/** Approval <-> WAIT links: "Approves WAIT #3" on an approval, "Approved in #7" on its WAIT. */
+function approvalLine(r: DecisionReceipt, approvals: Map<string, number>): HTMLElement | null {
+  const wait = r.record.approval?.wait;
+  if (wait) {
+    const seq = sequenceOf(wait);
+    return h("span", { class: "exec small" }, "Approves WAIT ", seq ? receiptLink(seq) : mono(shortHash(wait, 8), wait));
+  }
+  if (r.record.decision.outcome === "WAIT") {
+    const by = approvals.get(r.content_sha256);
+    if (by) return h("span", { class: "exec small" }, "Approved in ", receiptLink(by));
+  }
+  return null;
+}
+
 function decisionsTable(entries: Entry[]): HTMLElement {
   const s = state!;
+  const approvals = approvalsByWait(s.entries);
   const rows = entries.map((e) => {
     const r = e.receipt;
     const check = s.report?.checks.get(e.sequence);
@@ -255,6 +293,7 @@ function decisionsTable(entries: Entry[]): HTMLElement {
         { class: "reason" },
         r ? (r.record.decision.reason ?? "-") : (e.error ?? ""),
         r ? executionLine(r, "small") : null,
+        r ? approvalLine(r, approvals) : null,
       ),
       statusCell(check),
       h("td", {}, s.demo ? h("span", { class: "muted" }, "demo") : ext(hashscanMessageUrl(s.network, e.consensusTimestamp), "HashScan")),
@@ -400,6 +439,20 @@ function verifyPanel(e: Entry & { receipt: DecisionReceipt }): HTMLElement {
         check.link === "first" ? "first receipt on the topic" : check.link === "ok" ? "prev matches the receipt before it" : "prev does not match the receipt before it",
       ),
       line(check.payerIsAgent, "Paid by agent", check.payerIsAgent === null ? "agent account not configured" : e.payer),
+      check.approval
+        ? line(
+            check.approval.verification.ok,
+            "Approval",
+            check.approval.verification.ok
+              ? h(
+                  "span",
+                  {},
+                  `signed by ${shortHash(e.receipt.record.approval!.by, 6)} for WAIT `,
+                  check.approval.waitSequence ? receiptLink(check.approval.waitSequence) : "-",
+                )
+              : check.approval.verification.problems.join("; "),
+          )
+        : null,
       ...other.map((p) => line(false, "Format", p)),
     ),
   );
@@ -417,7 +470,9 @@ function detailView(seq: number): HTMLElement {
   const withReceipt = e as Entry & { receipt: DecisionReceipt };
   const rec = e.receipt.record;
   const d = rec.decision;
-  const execution = (rec as { execution?: { transactionId?: string } }).execution;
+  const execution = rec.execution;
+  const approvedIn = d.outcome === "WAIT" ? (approvalsByWait(s.entries).get(e.receipt.content_sha256) ?? null) : null;
+  const waitSeq = rec.approval?.wait ? sequenceOf(rec.approval.wait) : null;
   const prevEntry = s.entries.slice(0, idx).reverse().find((x) => x.receipt);
   const nextEntry = s.entries.slice(idx + 1).find((x) => x.receipt);
 
@@ -441,8 +496,14 @@ function detailView(seq: number): HTMLElement {
       h("h1", {}, `Decision #${seq}`),
       h("p", { class: "reason big" }, d.reason ?? ""),
       h("p", { class: "muted" }, formatTime(e.consensusTimestamp)),
-      h("p", { class: `outcome-note tone-${outcomeTone(d.outcome)}` }, outcomeNote(d.outcome)),
+      approvedIn
+        ? h("p", { class: "outcome-note tone-good" }, "A person approved this WAIT in receipt ", receiptLink(approvedIn), ".")
+        : h("p", { class: `outcome-note tone-${outcomeTone(d.outcome)}` }, outcomeNote(d.outcome)),
+      waitSeq ? h("span", { class: "exec big" }, "Approves the WAIT in receipt ", receiptLink(waitSeq)) : null,
       executionLine(e.receipt, "big"),
+      d.outcome === "WAIT" && execution?.scheduleId
+        ? h("span", { class: "exec big" }, "Held in Hedera schedule: ", scheduleLink(execution.scheduleId))
+        : null,
       isScripted(rec.labels)
         ? h("p", { class: "notice" }, "Scripted: the proposal in this receipt was pre-written for testing, not a live model call.")
         : null,
@@ -486,22 +547,30 @@ function detailView(seq: number): HTMLElement {
         ? section(
             "Human approval",
             kvTable([
+              [
+                "Approves",
+                rec.approval.wait
+                  ? waitSeq
+                    ? h("span", {}, "WAIT ", receiptLink(waitSeq))
+                    : h("span", {}, mono(shortHash(rec.approval.wait, 10), rec.approval.wait), " (not on this topic)")
+                  : "-",
+              ],
               ["By", mono(shortHash(rec.approval.by, 6), rec.approval.by)],
               ["At", rec.approval.at],
               ["Signature", mono(shortHash(rec.approval.signature, 10), rec.approval.signature)],
+              ...(rec.approval.scheduleSignTx
+                ? ([["Signed on-chain", txLink(rec.approval.scheduleSignTx)]] as [string, Child][])
+                : []),
             ]),
           )
         : null,
-      execution?.transactionId
+      execution && (execution.transactionId || execution.scheduleId || execution.consensusTimestamp)
         ? section(
             "Execution",
             kvTable([
-              [
-                "Transaction",
-                s.demo
-                  ? mono(execution.transactionId)
-                  : ext(hashscanTransactionUrl(s.network, execution.transactionId), execution.transactionId),
-              ],
+              ...(execution.transactionId ? ([["Transaction", txLink(execution.transactionId)]] as [string, Child][]) : []),
+              ...(execution.scheduleId ? ([["Hedera schedule", scheduleLink(execution.scheduleId)]] as [string, Child][]) : []),
+              ...(execution.consensusTimestamp ? ([["Consensus time", execution.consensusTimestamp]] as [string, Child][]) : []),
             ]),
           )
         : null,
