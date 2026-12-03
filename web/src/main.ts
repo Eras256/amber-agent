@@ -81,7 +81,13 @@ function section(title: string, ...body: Child[]): HTMLElement {
 // ---------- load ----------
 
 async function load(): Promise<void> {
-  const cfg = readConfig(import.meta.env);
+  // Name each key: passing import.meta.env whole makes Vite inline every
+  // VITE_* variable of the build (including ones the host injects).
+  const cfg = readConfig({
+    VITE_AMBER_NETWORK: import.meta.env.VITE_AMBER_NETWORK,
+    VITE_AMBER_TOPIC_ID: import.meta.env.VITE_AMBER_TOPIC_ID,
+    VITE_AMBER_AGENT_ACCOUNT: import.meta.env.VITE_AMBER_AGENT_ACCOUNT,
+  });
   if (cfg.topicId) {
     const messages = await fetchTopicMessages(cfg.mirror, cfg.topicId);
     const { entries, incomplete } = assembleMessages(messages);

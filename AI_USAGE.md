@@ -33,6 +33,7 @@ with each change: one row per file or part.
 | web/src/fixtures.ts, web/src/format.ts, web/src/main.ts (infoPurchase) | Aligned the demo infoPurchase with the agent's shape and formatted its cost | Gave the agent's infoPurchase shape; reviewed |
 | web/src/config.ts, web/src/main.ts, web/test/mirror.test.ts (HashScan message links) | Wrote the link helper and test; found that HashScan has no /topic/{id}/message/{seq} page and linked the first chunk's transaction instead | Asked for per-message links; checked them against the live topic |
 | vercel.json, decisions page deploy | Wrote vercel.json and checked the root build locally; ran the Vercel CLI deploy from a clean clone of main on 2026-12-03 (no Git integration) and checked the live page in a browser (Verify all, HashScan links, requests only to the mirror node) | Chose Vercel; deployed under Monse's own Vercel account; set the three public build values (network, topic id, agent account) |
+| web/src/main.ts (env keys) | Passed only the three VITE_AMBER_* keys to readConfig and checked with a probe build that other VITE_* variables are no longer inlined | Spotted the host observability config in the live bundle; reviewed |
 
 ## Origin of the receipt format
 
