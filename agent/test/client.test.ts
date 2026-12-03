@@ -13,6 +13,16 @@ describe("hedera client helpers", () => {
     const op = operatorFromEnv({ HEDERA_OPERATOR_ID: "0.0.1234", HEDERA_OPERATOR_KEY: w.privateKey });
     expect(op.evmAddress.toLowerCase()).toBe(w.address.toLowerCase());
     expect(op.accountId.toString()).toBe("0.0.1234");
+    expect(op.receiptSigner.address).toBe(w.address);
+  });
+
+  it("accepts the key with or without 0x and signs with the same address", () => {
+    const w = Wallet.createRandom();
+    const bare = operatorFromEnv({ HEDERA_OPERATOR_ID: "0.0.1", HEDERA_OPERATOR_KEY: w.privateKey.slice(2) });
+    const prefixed = operatorFromEnv({ HEDERA_OPERATOR_ID: "0.0.1", HEDERA_OPERATOR_KEY: w.privateKey });
+    expect(bare.receiptSigner.address).toBe(w.address);
+    expect(prefixed.receiptSigner.address).toBe(w.address);
+    expect(bare.evmAddress).toBe(prefixed.evmAddress);
   });
 
   it("requires the operator id and key", () => {

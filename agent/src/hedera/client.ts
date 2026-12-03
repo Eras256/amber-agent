@@ -1,4 +1,5 @@
 import { AccountId, Client, PrivateKey } from "@hiero-ledger/sdk";
+import { Wallet } from "ethers";
 
 export type Network = "testnet" | "mainnet";
 
@@ -7,6 +8,8 @@ export type Operator = {
   key: PrivateKey;
   /** EVM address of the operator key, 0x-prefixed; used as `intent.from` in receipts. */
   evmAddress: string;
+  /** EIP-191 signer for receipts, built from the same normalized key. */
+  receiptSigner: Wallet;
 };
 
 /** CAIP-2 id of the Hedera EVM network, used in receipts. Testnet chain id 296 (0x128). */
@@ -20,11 +23,15 @@ export function operatorFromEnv(env: NodeJS.ProcessEnv = process.env): Operator 
   if (!id || !key) {
     throw new Error("HEDERA_OPERATOR_ID and HEDERA_OPERATOR_KEY must be set (see .env.example)");
   }
-  const privateKey = PrivateKey.fromStringECDSA(key.replace(/^0x/, ""));
+  // Accept the key with or without 0x; both the Hedera key and the receipt
+  // signer come from this one normalized value.
+  const hex = key.replace(/^0x/, "");
+  const privateKey = PrivateKey.fromStringECDSA(hex);
   return {
     accountId: AccountId.fromString(id),
     key: privateKey,
     evmAddress: `0x${privateKey.publicKey.toEvmAddress()}`,
+    receiptSigner: new Wallet(`0x${hex}`),
   };
 }
 
