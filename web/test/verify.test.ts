@@ -237,3 +237,51 @@ describe("approvals", async () => {
     expect(c.ok).toBe(true);
   });
 });
+
+describe("WAIT follow-ups: the first one wins", async () => {
+  const { conflictingFollowUps, resolveWait } = await import("../src/verify.js");
+  const f = (sequence: number, outcome: string, hasApproval = false) => ({ sequence, outcome, hasApproval });
+
+  it("settles on ALLOWED + its SIGNED and flags a later EXPIRED (live topic #27/#29/#32/#35)", () => {
+    expect(resolveWait([f(35, "EXPIRED"), f(29, "ALLOWED", true), f(32, "SIGNED", true)])).toEqual({
+      status: { kind: "executed", approvedIn: 29, executedIn: 32 },
+      settledBy: [29, 32],
+      conflicting: [35],
+    });
+  });
+
+  it("an EXPIRED first means a later approval conflicts", () => {
+    const r = resolveWait([f(5, "EXPIRED"), f(7, "ALLOWED", true), f(9, "SIGNED", true)]);
+    expect(r.status).toEqual({ kind: "expired", sequence: 5 });
+    expect(r.conflicting).toEqual([7, 9]);
+  });
+
+  it("keeps a failed execution in the settlement", () => {
+    const r = resolveWait([f(3, "ALLOWED", true), f(4, "ENGINE_ERROR", true)]);
+    expect(r).toEqual({ status: { kind: "approved", approvedIn: 3 }, settledBy: [3, 4], conflicting: [] });
+  });
+
+  it("a rejected approval settles the WAIT; nothing pending means waiting", () => {
+    expect(resolveWait([f(8, "DENY", true)]).status).toEqual({ kind: "rejected", sequence: 8 });
+    expect(resolveWait([])).toEqual({ status: { kind: "waiting" }, settledBy: [], conflicting: [] });
+  });
+
+  it("finds the conflicting fixture receipt, which still passes Verify", async () => {
+    const fx = await makeFixtures(1_796_000_000_000);
+    const { entries } = assembleMessages(fx.messages);
+    const conflicts = conflictingFollowUps(entries);
+    const last = entries[entries.length - 1]!;
+    const firstWait = entries.find((e) => e.receipt!.record.decision.outcome === "WAIT")!;
+    expect([...conflicts.keys()]).toEqual([last.sequence]);
+    expect(conflicts.get(last.sequence)!.waitSequence).toBe(firstWait.sequence);
+    expect(conflicts.get(last.sequence)!.resolution.status.kind).toBe("executed");
+    expect(verifyEntries(entries, fx.agentAccount).checks.get(last.sequence)!.ok).toBe(true);
+  });
+});
+
+describe("team notes", async () => {
+  const { KNOWN_CAUSES } = await import("../src/annotations.js");
+  it("are keyed by receipt hash", () => {
+    for (const k of Object.keys(KNOWN_CAUSES)) expect(k).toMatch(/^[0-9a-f]{64}$/);
+  });
+});

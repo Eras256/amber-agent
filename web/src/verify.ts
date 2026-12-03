@@ -143,17 +143,60 @@ export type WaitStatus =
   | { kind: "expired"; sequence: number }
   | { kind: "other"; sequence: number; outcome: string };
 
-/** What happened to a WAIT, from the receipts that follow up on it. */
+export type WaitResolution = {
+  status: WaitStatus;
+  /** Follow-ups that settled the WAIT: the first one, plus the execution of an ALLOWED. */
+  settledBy: number[];
+  /** Later follow-ups that contradict the settlement: shown with a warning, never hidden. */
+  conflicting: number[];
+};
+
+/**
+ * What happened to a WAIT. The first follow-up by sequence wins. When it is
+ * an ALLOWED, the next SIGNED or ENGINE_ERROR is its execution and belongs
+ * to the same settlement (that is how the agent sends an approved swap).
+ * Anything after that is a conflicting follow-up: a WAIT is settled once.
+ */
+export function resolveWait(followUps: FollowUp[] | undefined): WaitResolution {
+  const sorted = [...(followUps ?? [])].sort((a, b) => a.sequence - b.sequence);
+  const first = sorted[0];
+  if (!first) return { status: { kind: "waiting" }, settledBy: [], conflicting: [] };
+  const settled = [first];
+  const second = sorted[1];
+  if (first.outcome === "ALLOWED" && second && (second.outcome === "SIGNED" || second.outcome === "ENGINE_ERROR")) {
+    settled.push(second);
+  }
+  const conflicting = sorted.slice(settled.length).map((f) => f.sequence);
+  const settledBy = settled.map((f) => f.sequence);
+  const approved = first.hasApproval && (first.outcome === "ALLOWED" || first.outcome === "SIGNED");
+  let status: WaitStatus;
+  if (approved && first.outcome === "SIGNED") status = { kind: "executed", approvedIn: first.sequence, executedIn: first.sequence };
+  else if (approved && second && settled.length === 2 && second.outcome === "SIGNED") {
+    status = { kind: "executed", approvedIn: first.sequence, executedIn: second.sequence };
+  } else if (approved) status = { kind: "approved", approvedIn: first.sequence };
+  else if (first.outcome === "EXPIRED") status = { kind: "expired", sequence: first.sequence };
+  else if (first.outcome === "DENY" && first.hasApproval) status = { kind: "rejected", sequence: first.sequence };
+  else status = { kind: "other", sequence: first.sequence, outcome: first.outcome };
+  return { status, settledBy, conflicting };
+}
+
+/** Kept for callers that only need the status. */
 export function waitStatus(followUps: FollowUp[] | undefined): WaitStatus {
-  if (!followUps?.length) return { kind: "waiting" };
-  const approved = followUps.find((f) => f.hasApproval && (f.outcome === "ALLOWED" || f.outcome === "SIGNED"));
-  const executed = followUps.find((f) => f.hasApproval && f.outcome === "SIGNED");
-  if (approved && executed) return { kind: "executed", approvedIn: approved.sequence, executedIn: executed.sequence };
-  if (approved) return { kind: "approved", approvedIn: approved.sequence };
-  const last = followUps[followUps.length - 1]!;
-  if (last.outcome === "EXPIRED") return { kind: "expired", sequence: last.sequence };
-  if (last.outcome === "DENY" && last.hasApproval) return { kind: "rejected", sequence: last.sequence };
-  return { kind: "other", sequence: last.sequence, outcome: last.outcome };
+  return resolveWait(followUps).status;
+}
+
+export type Conflict = { waitSequence: number; resolution: WaitResolution };
+
+/** sequence of each conflicting follow-up -> the WAIT it contradicts and how that WAIT was settled. */
+export function conflictingFollowUps(entries: Entry[]): Map<number, Conflict> {
+  const out = new Map<number, Conflict>();
+  const byWait = followUpsByWait(entries);
+  for (const e of entries) {
+    if (e.receipt?.record.decision.outcome !== "WAIT") continue;
+    const resolution = resolveWait(byWait.get(e.receipt.content_sha256));
+    for (const seq of resolution.conflicting) out.set(seq, { waitSequence: e.sequence, resolution });
+  }
+  return out;
 }
 
 function safeVerify(doc: DecisionReceipt): Verification {
