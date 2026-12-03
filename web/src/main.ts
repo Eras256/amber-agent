@@ -13,6 +13,7 @@ import {
 import {
   formatAmount,
   formatTime,
+  formatTinybar,
   inlineValue,
   outcomeTone,
   shortHash,
@@ -356,7 +357,15 @@ function detailView(seq: number): HTMLElement {
       ),
       d.proposal ? section("Model proposal", objectTable(d.proposal)) : null,
       d.forecast ? section("Forecast", objectTable(d.forecast)) : null,
-      d.infoPurchase ? section("Info purchase", objectTable(d.infoPurchase)) : null,
+      d.infoPurchase
+        ? section(
+            "Info purchase",
+            objectTable({
+              ...d.infoPurchase,
+              ...("costTinybar" in d.infoPurchase ? { costTinybar: formatTinybar(d.infoPurchase.costTinybar) } : {}),
+            }),
+          )
+        : null,
       rec.approval
         ? section(
             "Human approval",

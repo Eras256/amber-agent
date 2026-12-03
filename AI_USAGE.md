@@ -27,6 +27,7 @@ with each change: one row per file or part.
 | agent/src/hedera/client.ts + test | Wrote the code and tests | Generated the testnet key and funded it from the faucet |
 | agent/src/hcs/receipts-topic.ts | Wrote the code | Decided: submit key = agent key, no admin key (log cannot be rewritten) |
 | agent/src/cli/* (create-topic, selftest-receipt) | Wrote the scripts, ran them on testnet and checked the result on the mirror node | Approved running them on testnet |
+| web/src/fixtures.ts, web/src/format.ts, web/src/main.ts (infoPurchase) | Aligned the demo infoPurchase with the agent's shape and formatted its cost | Gave the agent's infoPurchase shape; reviewed |
 
 ## Origin of the receipt format
 
