@@ -6,7 +6,7 @@
 import { loadSecrets } from "./env.js";
 import { loadConfig } from "../config.js";
 import { caip2, hashscan, makeClient, mirrorBase, operatorFromEnv } from "../hedera/client.js";
-import { lastReceipt } from "../hcs/last-receipt.js";
+import { lastReceipt, settledWaits } from "../hcs/last-receipt.js";
 import { publishReceipt } from "../hcs/receipts-topic.js";
 import { tick, type Executor, type TickDeps } from "../loop/tick.js";
 import { approvalsDir, processPending } from "../loop/approvals.js";
@@ -100,6 +100,15 @@ if (last && state.prev !== last.receipt.content_sha256) {
   console.log(`resuming chain from topic seq ${last.sequence} (state had ${state.prev ?? "none"})`);
   state.prev = last.receipt.content_sha256;
 }
+// A pending WAIT that already has a follow-up receipt on the topic was settled
+// by an earlier run (even if the state file did not record it): drop it.
+const settled = await settledWaits(mirrorBase(network), topicId, operator.evmAddress);
+const before = state.pending.length;
+state.pending = state.pending.filter((p) => !settled.has(p.waitHash));
+if (state.pending.length !== before) {
+  console.log(`dropped ${before - state.pending.length} pending WAIT(s) already settled on the topic`);
+}
+saveState(file, state);
 
 const ticks = arg("ticks", 1);
 const intervalS = arg("interval", cfg.loopIntervalSeconds);
@@ -145,18 +154,22 @@ try {
     try {
       // First settle pending WAITs (approved -> execute, rejected -> DENY, late -> EXPIRED).
       for (const r of await processPending(state, deps, approvalsDir(network))) show(`#${k + 1} pending:`, r);
-      if (onlyPending) continue;
-      const r = await tick(state, deps);
-      if (r.status === "published") {
-        show(`#${k + 1}`, r);
-        if (r.outcome === "WAIT") console.log(`   to approve: npm run -w @amber/agent approve -- ${r.receipt.content_sha256}`);
-      } else {
-        console.log(`#${k + 1} ${r.status}`, r.status === "warming_up" ? `${r.samples}/${r.needed} samples` : r.error);
+      if (!onlyPending) {
+        const r = await tick(state, deps);
+        if (r.status === "published") {
+          show(`#${k + 1}`, r);
+          if (r.outcome === "WAIT") console.log(`   to approve: npm run -w @amber/agent approve -- ${r.receipt.content_sha256}`);
+        } else {
+          console.log(`#${k + 1} ${r.status}`, r.status === "warming_up" ? `${r.samples}/${r.needed} samples` : r.error);
+        }
       }
     } catch (e) {
       console.error(`#${k + 1} tick failed (state kept): ${(e as Error).message}`);
+    } finally {
+      // Always persist, including --only-pending runs: a skipped save once left an
+      // approved WAIT pending and it was later published as EXPIRED (seq 35).
+      saveState(file, state);
     }
-    saveState(file, state);
   }
 } finally {
   client.close();
