@@ -24,6 +24,9 @@ with each change: one row per file or part.
 | web/src/verify.ts, web/src/fixtures.ts + test/verify.test.ts | Wrote the code and tests: per-receipt and chain checks, dev fixtures signed with a throwaway key and one tampered receipt | Chose what Verify checks and the tampered-receipt demo; reviewed |
 | web/index.html, web/src/main.ts, web/src/style.css, web/.env.example | Wrote the page: decisions list, receipt detail, Verify panel (hash, signature, chain link, payer) | Chose the screens, what each one shows and the demo story; reviewed screenshots |
 | web/src/format.ts + test/format.test.ts | Wrote the code and tests | Reviewed |
+| agent/src/hedera/client.ts + test | Wrote the code and tests | Generated the testnet key and funded it from the faucet |
+| agent/src/hcs/receipts-topic.ts | Wrote the code | Decided: submit key = agent key, no admin key (log cannot be rewritten) |
+| agent/src/cli/* (create-topic, selftest-receipt) | Wrote the scripts, ran them on testnet and checked the result on the mirror node | Approved running them on testnet |
 
 ## Origin of the receipt format
 
