@@ -17,7 +17,10 @@ import { addSample, type LoopState } from "./state.js";
  * One decision: price -> forecast -> value of information -> model proposal
  * -> policy -> signed receipt. Every outcome is published, including DENY,
  * HOLD, MALFORMED and ENGINE_ERROR; nothing here throws for a bad proposal or
- * a policy error. Execution of ALLOWED swaps is added in the next step.
+ * a policy error. With an executor, an ALLOWED swap is built first (its
+ * payload hash goes into the ALLOWED receipt), then signed and submitted; a
+ * SIGNED receipt with the transaction follows, or ENGINE_ERROR if it failed.
+ * Spend and the rate limit only move after a confirmed execution.
  */
 export type TickDeps = {
   network: "testnet" | "mainnet";
@@ -29,9 +32,17 @@ export type TickDeps = {
   labels: string[];
   getPrice: () => Promise<number>;
   getBalanceTinybar: () => Promise<string>;
+  /** Builds and submits ALLOWED swaps. Without it, ALLOWED is recorded but not executed. */
+  executor?: Executor;
   priceSource: string;
   publish: (doc: DecisionReceipt) => Promise<{ sequenceNumber: number; consensusTimestamp: string }>;
   now: () => number;
+};
+
+export type Planned = { payloadHash: string; plan: unknown };
+export type Executor = {
+  plan(action: SwapAction): Promise<Planned>;
+  execute(p: Planned): Promise<{ transactionId: string; consensusTimestamp: string; feeTinybar: string; status: string }>;
 };
 
 export type TickResult =
@@ -89,6 +100,7 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
   let reason: string;
   let proposal: Proposal | null = null;
   let verdict: Verdict | null = null;
+  let planned: Planned | null = null;
 
   if (!result.ok) {
     outcome = "MALFORMED";
@@ -113,14 +125,49 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
       outcome = "ENGINE_ERROR";
       reason = `policy could not evaluate the proposal: ${(e as Error).message}`;
     }
+    // ALLOWED: build the exact transaction now, so the receipt binds to it.
+    if (outcome === "ALLOWED" && deps.executor) {
+      try {
+        planned = await deps.executor.plan(action);
+      } catch (e) {
+        outcome = "ENGINE_ERROR";
+        reason = `could not build the allowed swap: ${(e as Error).message}`;
+      }
+    }
   }
 
   state.nonce += 1;
   const record = buildRecord({ state, deps, f, infoNeed, infoPurchase, result, proposal, outcome, reason, hash, now });
+  if (planned) record.intent.payloadHash = planned.payloadHash;
   const doc = await buildReceipt(record, deps.signer);
   const published = await deps.publish(doc);
   state.prev = doc.content_sha256;
-  return { status: "published", outcome, reason, ...published, receipt: doc };
+  if (!planned || !deps.executor) return { status: "published", outcome, reason, ...published, receipt: doc };
+
+  // Sign and submit exactly the planned swap; record what happened either way.
+  let follow: DecisionRecord;
+  try {
+    const ex = await deps.executor.execute(planned);
+    state.spentTinybar = (BigInt(state.spentTinybar) + BigInt(record.intent.amount) + BigInt(ex.feeTinybar)).toString();
+    state.lastSwapAtMs = now;
+    follow = {
+      ...record,
+      decision: { ...record.decision, outcome: "SIGNED", reason: `executed: ${ex.status}` },
+      execution: { transactionId: ex.transactionId, consensusTimestamp: ex.consensusTimestamp },
+      prev: doc.content_sha256,
+    };
+  } catch (e) {
+    follow = {
+      ...record,
+      decision: { ...record.decision, outcome: "ENGINE_ERROR", reason: `allowed swap failed on-chain: ${(e as Error).message}` },
+      prev: doc.content_sha256,
+    };
+  }
+  const followDoc = await buildReceipt(follow, deps.signer);
+  const followPub = await deps.publish(followDoc);
+  state.prev = followDoc.content_sha256;
+  const fo = follow.decision.outcome;
+  return { status: "published", outcome: fo, reason: follow.decision.reason ?? "", ...followPub, receipt: followDoc };
 }
 
 function buildRecord(a: {

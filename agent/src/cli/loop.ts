@@ -1,5 +1,6 @@
 // Runs the decision loop on testnet and publishes a receipt for every decision.
-// Usage: npm run -w @amber/agent loop -- [--ticks N] [--interval S]
+// Usage: npm run -w @amber/agent loop -- [--ticks N] [--interval S] [--no-execute]
+// ALLOWED swaps are built, signed and submitted on testnet (SIGNED receipt follows).
 // Without Claude credentials, run it with AGENT_LLM_PROVIDER=scripted: the
 // scripted proposer replays DEMO_SCRIPT and every receipt is labeled "scripted".
 import { loadSecrets } from "./env.js";
@@ -7,7 +8,8 @@ import { loadConfig } from "../config.js";
 import { caip2, hashscan, makeClient, mirrorBase, operatorFromEnv } from "../hedera/client.js";
 import { lastReceipt } from "../hcs/last-receipt.js";
 import { publishReceipt } from "../hcs/receipts-topic.js";
-import { tick } from "../loop/tick.js";
+import { tick, type Executor } from "../loop/tick.js";
+import { applySlippage, executeSwap, quoteOut, swapPayloadHash, type SwapPlan } from "../exec/saucerswap.js";
 import { loadState, saveState, stateFile } from "../loop/state.js";
 import { fetchHbarUsd, PRICE_SOURCE } from "../market/price.js";
 import { buildPolicy } from "../policy/policy.js";
@@ -15,6 +17,9 @@ import { makeProposer } from "../proposer/proposer.js";
 
 /** Testnet ids (SaucerSwap docs: V1 RouterV3 and SAUCE; Blocky402 testnet fee payer). */
 const TESTNET_IDS = { router: "0.0.19264", swapOut: ["0.0.1183558"], x402FeePayers: ["0.0.7162784"] };
+const TESTNET_WHBAR = "0.0.15058"; // SaucerSwap docs: WHBAR token (testnet)
+const SWAP_GAS = 250_000; // a testnet swap used 143,879 gas
+const SLIPPAGE_BPS = 200;
 
 /** Demo script: one proposal per tick, cycling (amounts are USD at the run's fixed rate). */
 function demoScript(usdPerHbar: number): unknown[] {
@@ -49,6 +54,28 @@ const scripted = cfg.llm.provider === "scripted";
 const proposer = makeProposer(cfg.llm, scripted ? demoScript(usdPerHbar) : undefined);
 const labels = [network, scripted ? "scripted" : `model:${cfg.llm.model}`];
 
+// Builds exactly the swap the policy allowed (quote -> min out with slippage), then submits it.
+const executor: Executor = {
+  async plan(action) {
+    const out = await quoteOut(mirrorBase(network), action.payTo, TESTNET_WHBAR, action.tokenOut, action.amountTinybar);
+    const plan: SwapPlan = {
+      routerId: action.payTo,
+      whbarId: TESTNET_WHBAR,
+      tokenOut: action.tokenOut,
+      amountTinybar: action.amountTinybar,
+      minOut: applySlippage(out, SLIPPAGE_BPS).toString(),
+      recipient: operator.evmAddress,
+      deadline: Math.floor(Date.now() / 1000) + Math.floor(policy.allowedTtlMs / 1000) + 60,
+      gas: SWAP_GAS,
+    };
+    return { payloadHash: swapPayloadHash(plan), plan };
+  },
+  async execute(p) {
+    return executeSwap(client, operator.key, p.plan as SwapPlan);
+  },
+};
+const execute = !process.argv.includes("--no-execute");
+
 const file = stateFile(network);
 const state = loadState(file, network);
 const last = await lastReceipt(mirrorBase(network), topicId, operator.evmAddress);
@@ -80,6 +107,7 @@ try {
           return String(body.balance?.balance ?? 0);
         },
         priceSource: PRICE_SOURCE,
+        ...(execute ? { executor } : {}),
         publish: async (doc) => publishReceipt(client, topicId, doc, operator.key),
         now: () => Date.now(),
       });

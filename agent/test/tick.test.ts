@@ -112,6 +112,59 @@ describe("tick", () => {
     expect(r).toMatchObject({ status: "published", outcome: "ENGINE_ERROR" });
   });
 
+  it("executes ALLOWED swaps: ALLOWED bound to the tx, then SIGNED with execution; spend and rate limit move", async () => {
+    const { deps, state, published } = setup(new ScriptedProposer([swap(0.05), swap(0.05)]));
+    deps.executor = {
+      plan: async (a) => ({ payloadHash: "f".repeat(64), plan: a }),
+      execute: async () => ({ transactionId: "0.0.1@1.2", consensusTimestamp: "3.4", feeTinybar: "25000000", status: "SUCCESS" }),
+    };
+    await warm(state, deps);
+    const r = await tick(state, deps);
+    expect(r).toMatchObject({ status: "published", outcome: "SIGNED" });
+    expect(published.map((p) => p.record.decision.outcome)).toEqual(["ALLOWED", "SIGNED"]);
+    expect(published[0]!.record.intent.payloadHash).toBe("f".repeat(64));
+    expect(published[1]!.record.execution).toEqual({ transactionId: "0.0.1@1.2", consensusTimestamp: "3.4" });
+    expect(published[1]!.record.prev).toBe(published[0]!.content_sha256);
+    expect(verifyChain(published).ok).toBe(true);
+    expect(state.spentTinybar).toBe((BigInt(usd(0.05)) + 25_000_000n).toString());
+    expect(state.lastSwapAtMs).not.toBeNull();
+    // the next swap comes 3 minutes later, but testnet needs 2 minutes: allowed again
+    const again = await tick(state, deps);
+    expect(again).toMatchObject({ outcome: "SIGNED" });
+  });
+
+  it("rate limit and spend caps now trigger after a confirmed swap", async () => {
+    const { deps, state } = setup(new ScriptedProposer([swap(0.05), swap(0.05)]));
+    deps.policy = { ...policy, minSecondsBetweenSwaps: 600 };
+    deps.executor = {
+      plan: async (a) => ({ payloadHash: "f".repeat(64), plan: a }),
+      execute: async () => ({ transactionId: "t", consensusTimestamp: "c", feeTinybar: "1", status: "SUCCESS" }),
+    };
+    await warm(state, deps);
+    expect((await tick(state, deps)).status).toBe("published");
+    expect(await tick(state, deps)).toMatchObject({ outcome: "DENY", reason: expect.stringMatching(/^rateLimit/) });
+  });
+
+  it("records a failed build as ENGINE_ERROR and a failed submit as ALLOWED then ENGINE_ERROR, without counting spend", async () => {
+    const a = setup(new ScriptedProposer([swap(0.05)]));
+    a.deps.executor = { plan: async () => { throw new Error("no liquidity"); }, execute: async () => { throw new Error("unused"); } };
+    await warm(a.state, a.deps);
+    expect(await tick(a.state, a.deps)).toMatchObject({ outcome: "ENGINE_ERROR" });
+    expect(a.published).toHaveLength(1);
+
+    const b = setup(new ScriptedProposer([swap(0.05)]));
+    b.deps.executor = {
+      plan: async (x) => ({ payloadHash: "e".repeat(64), plan: x }),
+      execute: async () => { throw new Error("CONTRACT_REVERT_EXECUTED"); },
+    };
+    await warm(b.state, b.deps);
+    expect(await tick(b.state, b.deps)).toMatchObject({ outcome: "ENGINE_ERROR" });
+    expect(b.published.map((p) => p.record.decision.outcome)).toEqual(["ALLOWED", "ENGINE_ERROR"]);
+    expect(b.published[1]!.record.decision.reason).toMatch(/CONTRACT_REVERT_EXECUTED/);
+    expect(b.state.spentTinybar).toBe("0");
+    expect(b.state.lastSwapAtMs).toBeNull();
+  });
+
   it("reports an unavailable price without publishing", async () => {
     const { deps, state, published } = setup(new ScriptedProposer([swap(0.05)]));
     deps.getPrice = async () => { throw new Error("API down"); };
