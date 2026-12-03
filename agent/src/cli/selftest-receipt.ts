@@ -1,6 +1,5 @@
 // Publishes one labeled self-test DENY receipt to the receipts topic, to prove
 // the sign -> hash -> HCS path end to end. Usage: npm run receipt:selftest [-- <prevHash>]
-import { Wallet } from "ethers";
 import { loadSecrets } from "./env.js";
 import { caip2, hashscan, makeClient, operatorFromEnv } from "../hedera/client.js";
 import { publishReceipt } from "../hcs/receipts-topic.js";
@@ -11,7 +10,7 @@ loadSecrets(network);
 const topicId = process.env.AMBER_TOPIC_ID;
 if (!topicId) throw new Error("AMBER_TOPIC_ID is not set (run npm run topic:create first)");
 const operator = operatorFromEnv();
-const signer = new Wallet(process.env.HEDERA_OPERATOR_KEY!);
+const signer = operator.receiptSigner;
 const prev = process.argv[2];
 
 const record: DecisionRecord = {
