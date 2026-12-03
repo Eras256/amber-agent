@@ -1,0 +1,98 @@
+// Runs the decision loop on testnet and publishes a receipt for every decision.
+// Usage: npm run -w @amber/agent loop -- [--ticks N] [--interval S]
+// Without Claude credentials, run it with AGENT_LLM_PROVIDER=scripted: the
+// scripted proposer replays DEMO_SCRIPT and every receipt is labeled "scripted".
+import { loadSecrets } from "./env.js";
+import { loadConfig } from "../config.js";
+import { caip2, hashscan, makeClient, mirrorBase, operatorFromEnv } from "../hedera/client.js";
+import { lastReceipt } from "../hcs/last-receipt.js";
+import { publishReceipt } from "../hcs/receipts-topic.js";
+import { tick } from "../loop/tick.js";
+import { loadState, saveState, stateFile } from "../loop/state.js";
+import { fetchHbarUsd, PRICE_SOURCE } from "../market/price.js";
+import { buildPolicy } from "../policy/policy.js";
+import { makeProposer } from "../proposer/proposer.js";
+
+/** Testnet ids (SaucerSwap docs: V1 RouterV3 and SAUCE; Blocky402 testnet fee payer). */
+const TESTNET_IDS = { router: "0.0.19264", swapOut: ["0.0.1183558"], x402FeePayers: ["0.0.7162784"] };
+
+/** Demo script: one proposal per tick, cycling (amounts are USD at the run's fixed rate). */
+function demoScript(usdPerHbar: number): unknown[] {
+  const tb = (usd: number) => String(Math.floor((usd / usdPerHbar) * 1e8));
+  return [
+    { action: "swap", tokenOut: "0.0.1183558", amountTinybar: tb(0.05), rationale: "Small test swap within limits." },
+    { action: "swap", tokenOut: "0.0.1183558", amountTinybar: tb(0.15), rationale: "Larger swap: above the approval threshold." },
+    { action: "swap", tokenOut: "0.0.666666", amountTinybar: tb(0.05), rationale: "Swap into a token outside the allowlist." },
+    { action: "hold", tokenOut: null, amountTinybar: "0", rationale: "Signal too weak to act." },
+    { action: "swap", tokenOut: "0.0.1183558", amountTinybar: "a lot", rationale: "Malformed amount on purpose." },
+  ];
+}
+
+function arg(name: string, fallback: number): number {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 ? Number(process.argv[i + 1]) : fallback;
+}
+
+const network = "testnet";
+loadSecrets(network);
+const cfg = loadConfig({ ...process.env, AGENT_NETWORK: network });
+if (cfg.network !== "testnet") throw new Error("this command runs on testnet only");
+const topicId = process.env.AMBER_TOPIC_ID;
+if (!topicId) throw new Error("AMBER_TOPIC_ID is not set");
+const operator = operatorFromEnv();
+const client = makeClient(network, operator);
+
+// Fix the USD/HBAR rate once per run, so one run has one policyHash.
+const usdPerHbar = await fetchHbarUsd();
+const policy = buildPolicy(network, usdPerHbar, TESTNET_IDS);
+const scripted = cfg.llm.provider === "scripted";
+const proposer = makeProposer(cfg.llm, scripted ? demoScript(usdPerHbar) : undefined);
+const labels = [network, scripted ? "scripted" : `model:${cfg.llm.model}`];
+
+const file = stateFile(network);
+const state = loadState(file, network);
+const last = await lastReceipt(mirrorBase(network), topicId, operator.evmAddress);
+if (last && state.prev !== last.receipt.content_sha256) {
+  console.log(`resuming chain from topic seq ${last.sequence} (state had ${state.prev ?? "none"})`);
+  state.prev = last.receipt.content_sha256;
+}
+
+const ticks = arg("ticks", 1);
+const intervalS = arg("interval", cfg.loopIntervalSeconds);
+console.log(`run: rate ${usdPerHbar} USD/HBAR, proposer ${proposer.name}, ${ticks} tick(s) every ${intervalS}s, state ${file}`);
+
+try {
+  for (let k = 0; k < ticks; k++) {
+    if (k > 0) await new Promise((r) => setTimeout(r, intervalS * 1000));
+    try {
+      const r = await tick(state, {
+        network,
+        caip2: caip2(network),
+        policy,
+        router: TESTNET_IDS.router,
+        proposer,
+        signer: operator.receiptSigner,
+        labels,
+        getPrice: () => fetchHbarUsd(),
+        getBalanceTinybar: async () => {
+          const res = await fetch(`${mirrorBase(network)}/api/v1/accounts/${operator.accountId.toString()}`);
+          const body = (await res.json()) as { balance?: { balance?: number } };
+          return String(body.balance?.balance ?? 0);
+        },
+        priceSource: PRICE_SOURCE,
+        publish: async (doc) => publishReceipt(client, topicId, doc, operator.key),
+        now: () => Date.now(),
+      });
+      if (r.status === "published") {
+        console.log(`#${k + 1} ${r.outcome} seq ${r.sequenceNumber} ${hashscan(network, `transaction/${r.consensusTimestamp}`)} | ${r.reason}`);
+      } else {
+        console.log(`#${k + 1} ${r.status}`, r.status === "warming_up" ? `${r.samples}/${r.needed} samples` : r.error);
+      }
+    } catch (e) {
+      console.error(`#${k + 1} tick failed (state kept): ${(e as Error).message}`);
+    }
+    saveState(file, state);
+  }
+} finally {
+  client.close();
+}
