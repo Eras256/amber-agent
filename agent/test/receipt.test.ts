@@ -14,27 +14,61 @@ import {
 const wallet = Wallet.createRandom();
 
 describe("verifyApproval", () => {
-  it("accepts an approval signed by its approver for that WAIT, and rejects the rest", async () => {
-    const approver = Wallet.createRandom();
-    const wait = "a".repeat(64);
-    const base = {
-      decision: { outcome: "ALLOWED" as const },
-      intent: {
-        amount: "1", asset: "HBAR", contextHash: "c".repeat(64), decimals: 8, from: wallet.address,
-        method: "swapExactETHForTokens", network: "eip155:296", nonce: "1", payloadHash: "p".repeat(64),
-        resource: "0.0.1183558", to: "0.0.19264",
-      },
-    };
-    const signature = await approver.signMessage(APPROVAL_PREFIX + wait);
-    const ok = { ...base, approval: { by: approver.address, at: "2026-12-03T00:00:00Z", signature, wait } };
-    expect(verifyApproval(ok)).toEqual({ ok: true, problems: [] });
-    expect(verifyApproval({ ...ok, approval: { ...ok.approval, by: wallet.address } }).problems).toContain(
-      "approval was not signed by approval.by",
-    );
-    expect(verifyApproval({ ...ok, approval: { ...ok.approval, wait: "b".repeat(64) } }).ok).toBe(false);
-    expect(verifyApproval(base)).toEqual({ ok: true, problems: [] });
-    const { wait: _drop, ...noWait } = ok.approval;
-    expect(verifyApproval({ ...base, approval: noWait }).problems).toEqual(["approval.wait is missing or not a receipt hash"]);
+  const approver = Wallet.createRandom();
+  const intent = {
+    amount: "1", asset: "HBAR", contextHash: "c".repeat(64), decimals: 8, from: wallet.address,
+    method: "swapExactETHForTokens", network: "eip155:296", nonce: "1", payloadHash: "p".repeat(64),
+    resource: "0.0.1183558", to: "0.0.19264",
+  };
+  const waitWith = (approvers?: string[]) =>
+    buildReceipt({ decision: { outcome: "WAIT", ...(approvers ? { approvers } : {}) }, intent }, wallet);
+  const approve = async (signerWallet: Wallet, wait: string, by = signerWallet.address) => ({
+    decision: { outcome: "ALLOWED" as const },
+    intent,
+    approval: { by, at: "2026-12-03T00:00:00Z", signature: await signerWallet.signMessage(APPROVAL_PREFIX + wait), wait },
+  });
+
+  it("accepts an allowed approver who signed for that exact WAIT", async () => {
+    const w = await waitWith([approver.address.toLowerCase()]);
+    expect(verifyApproval(await approve(approver, w.content_sha256), w)).toEqual({ ok: true, problems: [] });
+  });
+
+  it("rejects a signature by another key, a different WAIT, and an approver not in the list", async () => {
+    const w = await waitWith([approver.address.toLowerCase()]);
+    const forged = await approve(Wallet.createRandom(), w.content_sha256, approver.address);
+    expect(verifyApproval(forged, w).problems).toContain("approval was not signed by approval.by");
+    const other = await approve(approver, "b".repeat(64));
+    expect(verifyApproval(other, w).problems).toContain("approval.wait does not match the WAIT receipt");
+    const stranger = await approve(Wallet.createRandom(), w.content_sha256);
+    expect(verifyApproval(stranger, w).problems).toContain("approval.by is not in the WAIT receipt's approvers");
+  });
+
+  it("rejects the agent approving its own WAIT, even if it put itself in the list", async () => {
+    const w = await waitWith([wallet.address.toLowerCase()]);
+    expect(verifyApproval(await approve(wallet, w.content_sha256), w).problems).toContain("the agent cannot approve its own WAIT");
+  });
+
+  it("fails for a WAIT with no approver list or an empty one (older receipts)", async () => {
+    for (const w of [await waitWith(), await waitWith([])]) {
+      const r = verifyApproval(await approve(approver, w.content_sha256), w);
+      expect(r.ok).toBe(false);
+      expect(r.problems).toContain("WAIT has no approver list");
+    }
+  });
+
+  it("is never ok without the WAIT receipt (approver not checked)", async () => {
+    const w = await waitWith([approver.address.toLowerCase()]);
+    const r = verifyApproval(await approve(approver, w.content_sha256));
+    expect(r.ok).toBe(false);
+    expect(r.problems).toEqual(["approver not checked: pass the WAIT receipt that approval.wait points to"]);
+  });
+
+  it("is ok when there is no approval at all, and flags a missing wait hash", async () => {
+    expect(verifyApproval({ decision: { outcome: "ALLOWED" }, intent })).toEqual({ ok: true, problems: [] });
+    const { wait: _drop, ...noWait } = (await approve(approver, "a".repeat(64))).approval;
+    expect(verifyApproval({ decision: { outcome: "ALLOWED" }, intent, approval: noWait }).problems).toEqual([
+      "approval.wait is missing or not a receipt hash",
+    ]);
   });
 });
 

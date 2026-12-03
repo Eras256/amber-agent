@@ -67,6 +67,8 @@ export type DecisionRecord = {
     forecast?: Record<string, unknown>;
     proposal?: Record<string, unknown>;
     infoPurchase?: Record<string, unknown>;
+    /** On WAIT receipts: lowercase EVM addresses allowed to approve it (from the policy). */
+    approvers?: string[];
   };
   intent: Intent;
   labels?: string[];
@@ -90,8 +92,14 @@ export type DecisionRecord = {
 
 export const APPROVAL_PREFIX = "amber-approve-v1:";
 
-/** Checks that record.approval was signed by its approver for that WAIT receipt. */
-export function verifyApproval(record: DecisionRecord): Verification {
+/**
+ * Checks record.approval against the WAIT receipt that approval.wait points
+ * to: `by` signed it, `by` is in that WAIT's signed decision.approvers list,
+ * and `by` is not the agent's own key. Without waitDoc, or with a WAIT that
+ * has no approver list (receipts written before this check existed), the
+ * result is NOT ok, so a page can never show an unchecked approval as valid.
+ */
+export function verifyApproval(record: DecisionRecord, waitDoc?: DecisionReceipt): Verification {
   const a = record.approval;
   if (!a) return { ok: true, problems: [] };
   const problems: string[] = [];
@@ -105,6 +113,18 @@ export function verifyApproval(record: DecisionRecord): Verification {
   } catch {
     problems.push("approval signature cannot be parsed");
   }
+  if (!waitDoc) {
+    // Never green by accident: without the WAIT receipt nobody checked WHO approved.
+    problems.push("approver not checked: pass the WAIT receipt that approval.wait points to");
+    return { ok: false, problems };
+  }
+  const by = a.by.toLowerCase();
+  if (waitDoc.content_sha256 !== a.wait) problems.push("approval.wait does not match the WAIT receipt");
+  if (waitDoc.record.decision.outcome !== "WAIT") problems.push("approval points to a receipt that is not a WAIT");
+  const approvers = (waitDoc.record.decision.approvers ?? []).map((x) => x.toLowerCase());
+  if (approvers.length === 0) problems.push("WAIT has no approver list");
+  else if (!approvers.includes(by)) problems.push("approval.by is not in the WAIT receipt's approvers");
+  if (by === waitDoc.agent.key.toLowerCase()) problems.push("the agent cannot approve its own WAIT");
   return { ok: problems.length === 0, problems };
 }
 
