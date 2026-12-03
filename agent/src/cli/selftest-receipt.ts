@@ -47,7 +47,7 @@ try {
   console.log(`content_sha256 ${doc.content_sha256}`);
   console.log(`topic ${p.topicId} seq ${p.sequenceNumber} chunks ${p.chunks} bytes ${p.bytes}`);
   console.log(`tx ${p.transactionId}`);
-  console.log(hashscan(network, `topic/${p.topicId}/message/${p.sequenceNumber}`));
+  console.log(hashscan(network, `transaction/${p.consensusTimestamp}`));
 } finally {
   client.close();
 }
