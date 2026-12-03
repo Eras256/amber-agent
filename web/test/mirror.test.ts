@@ -6,7 +6,7 @@ import {
   type FetchLike,
   type MirrorMessage,
 } from "../src/mirror.js";
-import { hashscanMessageUrl, hashscanTransactionUrl, readConfig } from "../src/config.js";
+import { hashscanMessageUrl, hashscanScheduleUrl, hashscanTransactionUrl, readConfig } from "../src/config.js";
 
 const b64 = (s: string) => bytesToBase64(new TextEncoder().encode(s));
 
@@ -170,6 +170,11 @@ describe("readConfig", () => {
     expect(hashscanMessageUrl("testnet", entry!.consensusTimestamp)).toBe(
       `https://hashscan.io/testnet/transaction/${parts[0]!.consensus_timestamp}`,
     );
+  });
+
+  it("builds HashScan schedule links and rejects anything else", () => {
+    expect(hashscanScheduleUrl("testnet", "0.0.11719430")).toBe("https://hashscan.io/testnet/schedule/0.0.11719430");
+    expect(() => hashscanScheduleUrl("testnet", "0.0.1/../x")).toThrow(/schedule id/);
   });
 
   it("builds HashScan transaction links", () => {
