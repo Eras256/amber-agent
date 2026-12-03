@@ -1,5 +1,6 @@
 import { assessInfoValue, DEFAULT_FORECAST, forecast, type Forecast, type InfoNeed } from "../forecast/forecast.js";
-import { evaluate, type PolicyConfig, type SwapAction, type Verdict } from "../policy/policy.js";
+import { evaluate, type PolicyConfig, type SwapAction, type Verdict, type X402Action } from "../policy/policy.js";
+import type { BuyResult } from "../x402/buy.js";
 import type { Proposal, Proposer, ProposalResult } from "../proposer/proposer.js";
 import { canonical } from "../receipt/canonical.js";
 import {
@@ -34,6 +35,8 @@ export type TickDeps = {
   getBalanceTinybar: () => Promise<string>;
   /** Builds and submits ALLOWED swaps. Without it, ALLOWED is recorded but not executed. */
   executor?: Executor;
+  /** Buys the extra data point over x402; the gate is the policy. Without it, "buy" is recorded but not purchased. */
+  buyData?: (gate: (a: X402Action) => Verdict) => Promise<BuyResult>;
   priceSource: string;
   publish: (doc: DecisionReceipt) => Promise<{ sequenceNumber: number; consensusTimestamp: string }>;
   now: () => number;
@@ -65,13 +68,42 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
 
   const f = forecast(state.samples);
   const infoNeed = assessInfoValue(f);
-  // x402 purchase is wired in a later step; until then the decision is recorded honestly as not executed.
-  const infoPurchase = {
+  // Value of information: buy the extra data point only when it is worth it,
+  // and only through the policy (fee payer, seller, per-call and total caps).
+  let infoPurchase: Record<string, unknown> = {
     decision: infoNeed.decision,
     reason: infoNeed.reason,
     costTinybar: "0",
-    source: infoNeed.decision === "buy" ? "not purchased yet: x402 client not wired" : "none",
+    source: infoNeed.decision === "buy" ? "not purchased: no data seller configured" : "none",
   };
+  let extraData: Record<string, unknown> | undefined;
+  if (infoNeed.decision === "buy" && deps.buyData) {
+    const gate = (a: X402Action) => evaluate(a, state, deps.policy, now);
+    let bought: BuyResult;
+    try {
+      bought = await deps.buyData(gate);
+    } catch (e) {
+      bought = { status: "failed", source: "x402", reason: (e as Error).message };
+    }
+    if (bought.status === "paid") {
+      state.x402SpentTinybar = (BigInt(state.x402SpentTinybar) + BigInt(bought.costTinybar)).toString();
+      extraData = bought.data as Record<string, unknown>;
+      infoPurchase = {
+        ...infoPurchase,
+        costTinybar: bought.costTinybar,
+        source: bought.source,
+        payTo: bought.payTo,
+        settlementTx: bought.settlementTx,
+      };
+    } else if (bought.status === "free") {
+      extraData = bought.data as Record<string, unknown>;
+      infoPurchase = { ...infoPurchase, source: `${bought.source} (served without payment)` };
+    } else if (bought.status === "refused") {
+      infoPurchase = { ...infoPurchase, source: bought.source, payTo: bought.payTo, refused: `${bought.rule}: ${bought.reason}` };
+    } else {
+      infoPurchase = { ...infoPurchase, source: bought.source, failed: bought.reason };
+    }
+  }
 
   let balanceTinybar = "0";
   try {
@@ -85,6 +117,7 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
     result = await deps.proposer.propose({
       forecast: f,
       infoNeed,
+      ...(extraData ? { extraData } : {}),
       balanceTinybar,
       spentTinybar: state.spentTinybar,
       allowedTokensOut: deps.policy.allowSwapOut,
