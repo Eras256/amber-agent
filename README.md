@@ -16,6 +16,11 @@ what it chose, and which rule stopped it.
 Receipts topic on Hedera testnet: [0.0.11718389](https://hashscan.io/testnet/topic/0.0.11718389)
 (submit key = the agent key; no admin key, so the log cannot be edited or deleted).
 
+Decisions page: [amber-agent-ebon.vercel.app](https://amber-agent-ebon.vercel.app). It is read-only:
+it reads the topic from the public mirror node and re-checks every receipt's hash, signature
+and chain in your browser. Today it shows the self-test receipts; the agent's own decisions
+appear there as the loop lands.
+
 Sections still to come: Setup, Architecture, How the agent decides.
 AI usage is documented in [AI_USAGE.md](./AI_USAGE.md).
 
@@ -36,7 +41,8 @@ AI usage is documented in [AI_USAGE.md](./AI_USAGE.md).
   forecast, the model's proposal and the decision to buy or skip paid data, all inside the signed
   record.
 - Receipts for every decision, refusals and pending approvals included, written to HCS (in progress).
-- The agent loop, the policy, the value-of-information decision and the decisions page (in progress).
+- The policy, the forecast and the value-of-information decision, the model proposal, and the
+  decisions page (live, read-only). The agent loop that ties them together is in progress.
 
 ---
 
