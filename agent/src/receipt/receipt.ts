@@ -6,9 +6,10 @@ import { canonical } from "./canonical.js";
 /**
  * Amber decision receipt.
  *
- * Same document shape as the public nirium-decision-v1 spec
- * (github.com/nirium-protocol/nirium-solana, docs/decision-receipt-v1.md),
- * extended with: decision.policyHash, decision.forecast, decision.proposal,
+ * The document shape is adapted from decision-receipt-v1, an open Apache-2.0
+ * spec the team also maintains in another project (Nirium):
+ * github.com/nirium-protocol/nirium-solana, docs/decision-receipt-v1.md.
+ * No code was reused. Amber extends the shape with: decision.policyHash, decision.forecast, decision.proposal,
  * decision.infoPurchase, record.prev (hash chain) and record.approval.
  * Extensions live inside `record`, so they are covered by the hash.
  */

@@ -18,6 +18,13 @@ with each change: one row per file or part.
 | LICENSE | None (official Apache-2.0 text) | Chose the license |
 | agent/ workspace setup, agent/src/config.ts + test | Wrote the code and tests | Chose the stack; decided that the model is set by config and mainnet is off by default |
 | agent/src/receipt/canonical.ts + test | Wrote the code and tests | Reviewed |
-| agent/src/receipt/receipt.ts + test | Wrote the code and tests from the public nirium-decision-v1 spec and the team's extensions | Chose the receipt fields and extensions (prev, policyHash, forecast, proposal, infoPurchase, approval) |
+| agent/src/receipt/receipt.ts + test | Wrote the code and tests from the receipt spec below and the team's extensions | Chose the receipt fields and extensions (prev, policyHash, forecast, proposal, infoPurchase, approval) |
+
+## Origin of the receipt format
+
+The receipt document shape is adapted from decision-receipt-v1, an open Apache-2.0 spec the team
+also maintains in another project (Nirium):
+https://github.com/nirium-protocol/nirium-solana/blob/main/docs/decision-receipt-v1.md.
+No code was reused; everything in this repo was written during the event.
 
 Rows for the code are added as each part lands.
