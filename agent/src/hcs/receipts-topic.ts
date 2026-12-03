@@ -30,6 +30,8 @@ export type Published = {
   topicId: string;
   sequenceNumber: number;
   transactionId: string;
+  /** seconds.nanos of the first chunk; HashScan: /{network}/transaction/{this} */
+  consensusTimestamp: string;
   chunks: number;
   bytes: number;
 };
@@ -58,10 +60,14 @@ export async function publishReceipt(
   const first = responses[0];
   if (!first) throw new Error("no response from topic submit");
   const receipt = await first.getReceipt(client);
+  // The consensus timestamp of the first chunk is what HashScan links by
+  // (/{network}/transaction/{timestamp}); there is no per-message topic page.
+  const record = await first.getRecord(client);
   return {
     topicId: id.toString(),
     sequenceNumber: Number(receipt.topicSequenceNumber ?? 0),
     transactionId: first.transactionId.toString(),
+    consensusTimestamp: record.consensusTimestamp.toString(),
     chunks: responses.length,
     bytes,
   };
