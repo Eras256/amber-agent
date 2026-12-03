@@ -2,7 +2,7 @@
 
 **The model proposes, the policy decides, HCS proves it.**
 
-Amber is an AI agent that trades only its own team funds on Hedera. It reads live
+Amber is an AI agent built to trade only its own team funds on Hedera. It reads live
 market data, forecasts trend and volatility, and lets a language model propose a
 swap or a hold. A deterministic policy then decides ALLOW, WAIT or DENY before
 anything is signed. Every decision, including the refusals and the ones waiting
