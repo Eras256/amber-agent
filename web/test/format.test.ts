@@ -25,7 +25,7 @@ describe("format", () => {
   });
 
   it("maps outcomes to tones", () => {
-    expect(["SIGNED", "WAIT", "DENY", "EXPIRED"].map(outcomeTone)).toEqual(["good", "wait", "bad", "neutral"]);
+    expect(["SIGNED", "ALLOW", "WAIT", "DENY", "EXPIRED"].map(outcomeTone)).toEqual(["good", "good", "wait", "bad", "neutral"]);
   });
 
   it("renders values inline", () => {

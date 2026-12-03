@@ -44,6 +44,7 @@ export type Tone = "good" | "wait" | "bad" | "neutral";
 
 export function outcomeTone(outcome: Outcome | string): Tone {
   switch (outcome) {
+    case "ALLOW":
     case "ALLOWED":
     case "SIGNED":
       return "good";

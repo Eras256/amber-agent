@@ -11,15 +11,11 @@ import {
   type Network,
   readConfig,
 } from "./config.js";
-import {
-  formatAmount,
-  formatTime,
-  formatTinybar,
-  inlineValue,
-  outcomeTone,
-  shortHash,
-} from "./format.js";
+import { badge, type Child, ext, h, mono } from "./dom.js";
+import { formatAmount, formatTime, formatTinybar, inlineValue, shortHash } from "./format.js";
+import { hero, howItWorks, REPO_URL, siteFooter, whyItMatters } from "./landing.js";
 import { assembleMessages, type Entry, fetchTopicMessages, type IncompleteMessage } from "./mirror.js";
+import { parseRoute } from "./routes.js";
 import { type EntryCheck, type Report, verifyEntries } from "./verify.js";
 
 type State = {
@@ -35,32 +31,9 @@ type State = {
 
 const app = document.getElementById("app")!;
 let state: State | null = null;
+let loadError: string | null = null;
 
-// ---------- tiny DOM helper ----------
-
-type Child = Node | string | null | undefined | false;
-
-function h(tag: string, attrs: Record<string, string> = {}, ...children: Child[]): HTMLElement {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-  for (const c of children) {
-    if (c === null || c === undefined || c === false) continue;
-    el.append(typeof c === "string" ? document.createTextNode(c) : c);
-  }
-  return el;
-}
-
-function ext(href: string, text: string): HTMLElement {
-  return h("a", { href, target: "_blank", rel: "noopener noreferrer" }, text);
-}
-
-function badge(outcome: string): HTMLElement {
-  return h("span", { class: `badge tone-${outcomeTone(outcome)}` }, outcome);
-}
-
-function mono(text: string, title = text): HTMLElement {
-  return h("code", { title }, text);
-}
+// ---------- small view helpers ----------
 
 function kvTable(rows: [string, Child][]): HTMLElement {
   return h(
@@ -131,18 +104,39 @@ function runVerify(): void {
 
 // ---------- screens ----------
 
-function header(): HTMLElement {
-  const s = state!;
+function topNav(): HTMLElement {
   return h(
-    "header",
-    {},
+    "nav",
+    { class: "topnav" },
     h(
       "a",
       { href: "#/", class: "brand" },
       h("span", { class: "logo", "aria-hidden": "true" }),
       h("span", {}, "Amber"),
     ),
-    h("p", { class: "tagline" }, "The model proposes, the policy decides, HCS proves it."),
+    h(
+      "div",
+      { class: "topnav-links" },
+      h("a", { href: "#/decisions" }, "Decisions"),
+      ext(REPO_URL, "GitHub"),
+    ),
+  );
+}
+
+function topicLink(): Child {
+  if (!state) return null;
+  return state.demo
+    ? h("span", {}, "Demo topic ", mono(state.topicId))
+    : ext(hashscanTopicUrl(state.network, state.topicId), `HCS topic ${state.topicId} on HashScan`);
+}
+
+/** Where the data comes from; shown above the list and the receipt pages. */
+function sourceLine(): HTMLElement | null {
+  const s = state;
+  if (!s) return null;
+  return h(
+    "div",
+    { class: "source-block" },
     h(
       "p",
       { class: "source" },
@@ -199,9 +193,9 @@ function statusCell(check: EntryCheck | undefined): HTMLElement {
   );
 }
 
-function listView(): HTMLElement {
+function decisionsTable(entries: Entry[]): HTMLElement {
   const s = state!;
-  const rows = [...s.entries].reverse().map((e) => {
+  const rows = entries.map((e) => {
     const r = e.receipt;
     const check = s.report?.checks.get(e.sequence);
     const open = `#/r/${e.sequence}`;
@@ -209,11 +203,11 @@ function listView(): HTMLElement {
       "tr",
       { class: check && !check.ok ? "row-fail" : "" },
       h("td", {}, h("a", { href: open }, `#${e.sequence}`)),
-      h("td", { class: "nowrap" }, formatTime(e.consensusTimestamp)),
+      h("td", { class: "nowrap col-time" }, formatTime(e.consensusTimestamp)),
       h("td", {}, r ? badge(r.record.decision.outcome) : h("span", { class: "badge tone-neutral" }, "NOT A RECEIPT")),
       h(
         "td",
-        { class: "num" },
+        { class: "num col-amount" },
         r ? `${formatAmount(r.record.intent.amount, r.record.intent.decimals)} ${r.record.intent.asset}` : "-",
       ),
       h("td", { class: "reason" }, r ? (r.record.decision.reason ?? "-") : (e.error ?? "")),
@@ -221,27 +215,92 @@ function listView(): HTMLElement {
       h("td", {}, s.demo ? h("span", { class: "muted" }, "demo") : ext(hashscanMessageUrl(s.network, e.consensusTimestamp), "HashScan")),
     );
   });
+  const heads: [string, string][] = [
+    ["#", ""],
+    ["Time", "col-time"],
+    ["Outcome", ""],
+    ["Amount", "col-amount"],
+    ["Rule / reason", ""],
+    ["Verify", ""],
+    ["Proof", ""],
+  ];
+  return h(
+    "div",
+    { class: "table-wrap" },
+    h(
+      "table",
+      { class: "decisions" },
+      h("thead", {}, h("tr", {}, ...heads.map(([t, c]) => h("th", c ? { class: c } : {}, t)))),
+      h("tbody", {}, ...rows),
+    ),
+  );
+}
 
+function listView(): HTMLElement {
+  const s = state!;
   return h(
     "main",
-    {},
+    { class: "page" },
+    h("h1", { class: "page-title" }, "Decisions"),
+    sourceLine(),
     summary(),
     s.incomplete.length
       ? h("p", { class: "notice" }, `${s.incomplete.length} message(s) still waiting for chunks; they will appear once complete.`)
       : null,
     s.entries.length === 0
       ? h("p", { class: "muted" }, "No decisions on this topic yet.")
-      : h(
-          "table",
-          { class: "decisions" },
-          h(
-            "thead",
-            {},
-            h("tr", {}, ...["#", "Time", "Outcome", "Amount", "Rule / reason", "Verify", "Proof"].map((t) => h("th", {}, t))),
-          ),
-          h("tbody", {}, ...rows),
-        ),
+      : decisionsTable([...s.entries].reverse()),
   );
+}
+
+const LIVE_LIMIT = 5;
+
+/** The real topic, read now from the mirror node, with the same Verify as the list. */
+function liveProof(): HTMLElement {
+  const intro = h(
+    "p",
+    { class: "section-lead" },
+    "The latest receipts on the agent's topic, read just now from the public mirror node. " +
+      "Press Verify to recompute every hash, signature and chain link in your browser.",
+  );
+  const wrap = (...body: Child[]) =>
+    h("section", { class: "band live", id: "live" }, h("h2", { class: "section-title" }, "Live proof"), intro, ...body);
+
+  if (!state) {
+    return wrap(
+      loadError
+        ? h("p", { class: "notice error" }, `Could not read the topic: ${loadError}`)
+        : h("p", { class: "muted loading" }, "Reading the topic from the mirror node..."),
+    );
+  }
+  const s = state;
+  const receipts = s.entries.filter((e) => e.receipt);
+  const latest = [...s.entries].reverse().slice(0, LIVE_LIMIT);
+  // Say so when every receipt so far is a self-test, so the section never overstates.
+  const onlySelfTests =
+    receipts.length > 0 && receipts.every((e) => e.receipt!.record.labels?.includes("selftest"));
+  return wrap(
+    sourceLine(),
+    onlySelfTests
+      ? h(
+          "p",
+          { class: "notice" },
+          "So far these are self-test receipts that prove the sign, hash and HCS path end to end. " +
+            "The agent's own decisions will appear here as its loop lands.",
+        )
+      : null,
+    summary(),
+    s.entries.length === 0 ? h("p", { class: "muted" }, "No decisions on this topic yet.") : decisionsTable(latest),
+    h(
+      "p",
+      { class: "more" },
+      h("a", { href: "#/decisions" }, s.entries.length > LIVE_LIMIT ? `See all ${s.entries.length} decisions ->` : "Open the decisions page ->"),
+    ),
+  );
+}
+
+function homeView(): HTMLElement {
+  return h("main", { class: "home" }, hero(), howItWorks(), whyItMatters(), liveProof());
 }
 
 function problemsOf(c: EntryCheck): string[] {
@@ -305,10 +364,10 @@ function detailView(seq: number): HTMLElement {
   const s = state!;
   const idx = s.entries.findIndex((x) => x.sequence === seq);
   const e = s.entries[idx];
-  const back = h("p", {}, h("a", { href: "#/" }, "<- All decisions"));
-  if (!e) return h("main", {}, back, h("p", {}, `No message #${seq} on this topic.`));
+  const back = h("p", {}, h("a", { href: "#/decisions" }, "<- All decisions"));
+  if (!e) return h("main", { class: "page" }, back, h("p", {}, `No message #${seq} on this topic.`));
   if (!e.receipt) {
-    return h("main", {}, back, section(`Message #${seq}`, h("p", {}, e.error ?? ""), h("pre", {}, e.text ?? "")));
+    return h("main", { class: "page" }, back, section(`Message #${seq}`, h("p", {}, e.error ?? ""), h("pre", {}, e.text ?? "")));
   }
   const withReceipt = e as Entry & { receipt: DecisionReceipt };
   const rec = e.receipt.record;
@@ -321,14 +380,15 @@ function detailView(seq: number): HTMLElement {
     "p",
     { class: "nav" },
     prevEntry ? h("a", { href: `#/r/${prevEntry.sequence}` }, `<- #${prevEntry.sequence}`) : h("span", {}, ""),
-    h("a", { href: "#/" }, "All decisions"),
+    h("a", { href: "#/decisions" }, "All decisions"),
     nextEntry ? h("a", { href: `#/r/${nextEntry.sequence}` }, `#${nextEntry.sequence} ->`) : h("span", {}, ""),
   );
 
   return h(
     "main",
-    {},
+    { class: "page" },
     nav,
+    sourceLine(),
     h(
       "div",
       { class: "detail-head" },
@@ -429,21 +489,25 @@ function detailView(seq: number): HTMLElement {
 // ---------- routing ----------
 
 function render(): void {
-  if (!state) return;
-  const m = /^#\/r\/(\d+)$/.exec(location.hash);
-  const view = m ? detailView(Number(m[1])) : listView();
-  app.replaceChildren(header(), view, footer());
-  document.getElementById("verify-all")?.addEventListener("click", runVerify);
-  document.getElementById("verify-one")?.addEventListener("click", runVerify);
-}
-
-function footer(): HTMLElement {
-  return h(
-    "footer",
-    {},
-    "Read-only page: everything above is read from the public mirror node and checked in your browser. ",
-    "Experimental; trades only its own team funds; not financial advice.",
-  );
+  const route = parseRoute(location.hash);
+  let view: HTMLElement;
+  if (route.view === "home") {
+    view = homeView();
+  } else if (!state) {
+    view = h(
+      "main",
+      { class: "page" },
+      loadError
+        ? h("p", { class: "notice error" }, `Could not load decisions: ${loadError}`)
+        : h("p", { class: "muted loading" }, "Loading decisions..."),
+    );
+  } else {
+    view = route.view === "decisions" ? listView() : detailView(route.sequence);
+  }
+  app.replaceChildren(topNav(), view, siteFooter(topicLink()));
+  for (const id of ["verify-all", "verify-one"]) {
+    document.getElementById(id)?.addEventListener("click", runVerify);
+  }
 }
 
 window.addEventListener("hashchange", () => {
@@ -451,9 +515,9 @@ window.addEventListener("hashchange", () => {
   window.scrollTo(0, 0);
 });
 
-app.replaceChildren(h("p", { class: "muted loading" }, "Loading decisions..."));
+// The landing renders at once; the live parts fill in when the topic is read.
+render();
 load().then(render, (err: unknown) => {
-  app.replaceChildren(
-    h("p", { class: "notice error" }, `Could not load decisions: ${(err as Error).message}`),
-  );
+  loadError = (err as Error).message;
+  render();
 });
