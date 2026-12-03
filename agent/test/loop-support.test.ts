@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Wallet } from "ethers";
 import { describe, expect, it } from "vitest";
-import { lastReceipt } from "../src/hcs/last-receipt.js";
+import { lastReceipt, settledWaits } from "../src/hcs/last-receipt.js";
 import { addSample, emptyState, loadState, MAX_SAMPLES, saveState } from "../src/loop/state.js";
 import { fetchHbarUsd, priceFromPool } from "../src/market/price.js";
 import { buildReceipt, type DecisionRecord } from "../src/receipt/receipt.js";
@@ -69,5 +69,27 @@ describe("lastReceipt (resume the chain from the mirror node)", () => {
     expect(found?.sequence).toBe(2);
     expect(found?.receipt.content_sha256).toBe(newer.content_sha256);
     expect(await lastReceipt("https://mirror", "0.0.5", Wallet.createRandom().address, async () => page)).toBeNull();
+  });
+});
+
+describe("settledWaits (a stale state file must not re-settle a WAIT)", () => {
+  it("returns the WAIT hashes that already have a follow-up by this agent", async () => {
+    const w = Wallet.createRandom();
+    const intent = {
+      amount: "1", asset: "HBAR", contextHash: "c".repeat(64), decimals: 8, from: w.address,
+      method: "swapExactETHForTokens", network: "eip155:296", nonce: "1", payloadHash: "p".repeat(64),
+      resource: "0.0.1183558", to: "0.0.19264",
+    };
+    const wait = await buildReceipt({ decision: { outcome: "WAIT" }, intent }, w);
+    const followUp = await buildReceipt(
+      { decision: { outcome: "SIGNED" }, intent, purpose: { note: "follow-up to a WAIT", ref: wait.content_sha256 } },
+      w,
+    );
+    const otherWait = await buildReceipt({ decision: { outcome: "WAIT" }, intent: { ...intent, nonce: "2" } }, w);
+    const row = (seq: number, doc: object) => ({ sequence_number: seq, message: Buffer.from(JSON.stringify(doc)).toString("base64") });
+    const page = { messages: [row(3, otherWait), row(2, followUp), row(1, wait)] };
+    const settled = await settledWaits("https://mirror", "0.0.5", w.address, async () => page);
+    expect([...settled]).toEqual([wait.content_sha256]);
+    expect(settled.has(otherWait.content_sha256)).toBe(false);
   });
 });
