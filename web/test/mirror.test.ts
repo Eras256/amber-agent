@@ -6,7 +6,7 @@ import {
   type FetchLike,
   type MirrorMessage,
 } from "../src/mirror.js";
-import { hashscanMessageUrl, hashscanScheduleUrl, hashscanTransactionUrl, readConfig } from "../src/config.js";
+import { hashscanAccountUrl, hashscanMessageUrl, hashscanScheduleUrl, hashscanTransactionUrl, readConfig } from "../src/config.js";
 
 const b64 = (s: string) => bytesToBase64(new TextEncoder().encode(s));
 
@@ -175,6 +175,18 @@ describe("readConfig", () => {
   it("builds HashScan schedule links and rejects anything else", () => {
     expect(hashscanScheduleUrl("testnet", "0.0.11719430")).toBe("https://hashscan.io/testnet/schedule/0.0.11719430");
     expect(() => hashscanScheduleUrl("testnet", "0.0.1/../x")).toThrow(/schedule id/);
+  });
+
+  it("builds HashScan account links and rejects anything else", () => {
+    expect(hashscanAccountUrl("testnet", "0.0.11716440")).toBe("https://hashscan.io/testnet/account/0.0.11716440");
+    expect(() => hashscanAccountUrl("testnet", "javascript:alert(1)")).toThrow(/account id/);
+  });
+
+  it("links an x402 settlement transaction id", () => {
+    // Both the raw and the %40 form open the transaction on HashScan (checked by hand).
+    expect(hashscanTransactionUrl("testnet", "0.0.7162784@1796335325.702064488")).toBe(
+      "https://hashscan.io/testnet/transaction/0.0.7162784%401796335325.702064488",
+    );
   });
 
   it("builds HashScan transaction links", () => {

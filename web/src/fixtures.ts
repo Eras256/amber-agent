@@ -96,11 +96,14 @@ const STEPS: Step[] = [
       outcome: "SIGNED",
       reason: "within limits: 120 HBAR ≤ 200 HBAR, recipient on allowlist",
       proposal: swap(120, "trend up, volatility low"),
+      // A paid x402 purchase, with the real testnet settlement from the agent's first purchase.
       infoPurchase: {
         decision: "buy",
         reason: "forecast inputs older than 1h; fresh candles needed before a swap",
-        costTinybar: "5000000",
-        source: "market-data feed",
+        costTinybar: "1000000",
+        source: "x402 market-data seller",
+        payTo: "0.0.11716440",
+        settlementTx: "0.0.7162784@1796335325.702064488",
       },
     },
     amountHbar: 120,
@@ -128,6 +131,15 @@ const STEPS: Step[] = [
       outcome: "WAIT",
       reason: "approvalAbove: amount 260 HBAR is above 200 HBAR: needs human approval",
       proposal: swap(260, "breakout above the 24h high"),
+      // A refused x402 purchase: the seller asked more than the per-call cap, so nothing was paid.
+      infoPurchase: {
+        decision: "buy",
+        reason: "ambiguous signal: more data could change the decision",
+        costTinybar: "0",
+        source: "x402 market-data seller",
+        payTo: "0.0.11716440",
+        refused: "x402PerCall: price 2.5 HBAR is above the per-call cap of 0.5 HBAR",
+      },
     },
     amountHbar: 260,
     approvers: true,

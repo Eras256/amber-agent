@@ -66,14 +66,19 @@ describe("verifyEntries", async () => {
 });
 
 describe("fixture infoPurchase", () => {
-  it("uses the agent's shape: decision, reason, costTinybar, source", async () => {
+  it("uses the agent's shape, including x402 paid and refused purchases", async () => {
     const fx = await makeFixtures(1_796_000_000_000);
-    const purchases = fx.signed.map((r) => r.record.decision.infoPurchase).filter(Boolean);
-    expect(purchases.length).toBeGreaterThan(0);
+    const purchases = fx.signed.map((r) => r.record.decision.infoPurchase).filter(Boolean) as Record<string, unknown>[];
+    const allowed = ["costTinybar", "decision", "failed", "payTo", "reason", "refused", "settlementTx", "source"];
     for (const p of purchases) {
-      expect(Object.keys(p!).sort()).toEqual(["costTinybar", "decision", "reason", "source"]);
-      expect(["buy", "skip"]).toContain(p!.decision);
+      for (const k of ["costTinybar", "decision", "reason", "source"]) expect(p).toHaveProperty(k);
+      for (const k of Object.keys(p)) expect(allowed).toContain(k);
+      expect(["buy", "skip"]).toContain(p.decision);
+      if (p.refused || p.failed) expect(p.costTinybar).toBe("0");
     }
+    const paid = purchases.find((p) => p.settlementTx);
+    expect(paid).toMatchObject({ costTinybar: "1000000", payTo: "0.0.11716440", settlementTx: "0.0.7162784@1796335325.702064488" });
+    expect(purchases.find((p) => p.refused)).toMatchObject({ costTinybar: "0", payTo: "0.0.11716440" });
   });
 });
 

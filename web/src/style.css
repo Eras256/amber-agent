@@ -178,3 +178,4 @@ td.outcome .tag { margin-left: 6px; }
 .exec.small { margin-top: 4px; font-size: 13px; color: var(--muted); }
 .exec.big { margin: 6px 0; font-size: 15px; }
 .small-note { font-size: 13px; margin: 0 0 6px; }
+.flag { color: var(--bad); font-weight: 500; }

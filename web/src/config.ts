@@ -57,6 +57,12 @@ export function hashscanMessageUrl(network: Network, consensusTimestamp: string)
   return `https://hashscan.io/${network}/transaction/${consensusTimestamp}`;
 }
 
+/** A Hedera account (0.0.N), e.g. the seller an x402 data purchase paid. */
+export function hashscanAccountUrl(network: Network, accountId: string): string {
+  if (!ENTITY_ID.test(accountId)) throw new Error(`not an account id: ${accountId}`);
+  return `https://hashscan.io/${network}/account/${accountId}`;
+}
+
 /** A Hedera schedule (0.0.N), for WAIT receipts whose transaction is held in a schedule. */
 export function hashscanScheduleUrl(network: Network, scheduleId: string): string {
   if (!ENTITY_ID.test(scheduleId)) throw new Error(`not a schedule id: ${scheduleId}`);
