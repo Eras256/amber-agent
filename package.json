@@ -4,11 +4,18 @@
   "description": "The model proposes, the policy decides, HCS proves it.",
   "license": "Apache-2.0",
   "type": "module",
-  "workspaces": ["agent"],
-  "engines": { "node": ">=20" },
+  "workspaces": [
+    "agent"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "overrides": {
+    "ws": "^8.23.0"
   }
 }

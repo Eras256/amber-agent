@@ -1,5 +1,6 @@
-import { createHash } from "node:crypto";
-import { verifyMessage } from "ethers";
+// Browser-safe on purpose: the public decisions page imports this module to
+// verify receipts in the browser, so no node:* imports here.
+import { sha256, toUtf8Bytes, verifyMessage } from "ethers";
 import { canonical } from "./canonical.js";
 
 /**
@@ -82,7 +83,7 @@ export type MessageSigner = {
 };
 
 export function sha256Hex(text: string): string {
-  return createHash("sha256").update(text, "utf8").digest("hex");
+  return sha256(toUtf8Bytes(text)).slice(2); // ethers returns 0x-prefixed hex
 }
 
 export function contentHash(record: DecisionRecord): string {
