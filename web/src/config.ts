@@ -1,0 +1,49 @@
+// Page config, read from Vite env vars at build time. The page is read-only:
+// it needs no key and no wallet, only where to read the topic from.
+
+export type Network = "testnet" | "mainnet";
+
+export const MIRROR_NODES: Record<Network, string> = {
+  testnet: "https://testnet.mirrornode.hedera.com",
+  mainnet: "https://mainnet-public.mirrornode.hedera.com",
+};
+
+export type PageConfig = {
+  network: Network;
+  mirror: string;
+  /** null = no topic yet: the dev build shows generated fixtures instead. */
+  topicId: string | null;
+  /** The agent's Hedera account; messages paid by anyone else are flagged. */
+  agentAccount: string | null;
+};
+
+const ENTITY_ID = /^0\.0\.\d+$/;
+
+export function readConfig(env: Record<string, string | boolean | undefined>): PageConfig {
+  const network = String(env.VITE_AMBER_NETWORK ?? "testnet").trim() || "testnet";
+  if (network !== "testnet" && network !== "mainnet") {
+    throw new Error(`VITE_AMBER_NETWORK must be testnet or mainnet (got ${network})`);
+  }
+  return {
+    network,
+    mirror: MIRROR_NODES[network],
+    topicId: entityId(env.VITE_AMBER_TOPIC_ID, "VITE_AMBER_TOPIC_ID"),
+    agentAccount: entityId(env.VITE_AMBER_AGENT_ACCOUNT, "VITE_AMBER_AGENT_ACCOUNT"),
+  };
+}
+
+function entityId(value: string | boolean | undefined, name: string): string | null {
+  const v = String(value ?? "").trim();
+  if (!v) return null;
+  if (!ENTITY_ID.test(v)) throw new Error(`${name} must look like 0.0.12345 (got ${v})`);
+  return v;
+}
+
+export function hashscanTopicUrl(network: Network, topicId: string): string {
+  return `https://hashscan.io/${network}/topic/${encodeURIComponent(topicId)}`;
+}
+
+/** Accepts a transaction id (0.0.x@s.n) or a consensus timestamp (s.n). */
+export function hashscanTransactionUrl(network: Network, txIdOrTimestamp: string): string {
+  return `https://hashscan.io/${network}/transaction/${encodeURIComponent(txIdOrTimestamp)}`;
+}
