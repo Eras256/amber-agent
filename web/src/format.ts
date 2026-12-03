@@ -1,0 +1,61 @@
+import { formatUnits } from "ethers";
+import type { Outcome } from "../../agent/src/receipt/receipt.js";
+
+/** "1700000000.123456789" -> Date. */
+export function consensusDate(ts: string): Date {
+  const [s = "0", n = "0"] = ts.split(".");
+  return new Date(Number(s) * 1000 + Math.floor(Number(n.padEnd(9, "0").slice(0, 9)) / 1e6));
+}
+
+export function formatTime(ts: string, locale?: string): string {
+  return consensusDate(ts).toLocaleString(locale, {
+    year: "numeric",
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+/** Atomic units -> human amount, trailing zeros trimmed: ("30000000000", 8) -> "300". */
+export function formatAmount(amount: string, decimals: number): string {
+  try {
+    const s = formatUnits(BigInt(amount), decimals);
+    return s.endsWith(".0") ? s.slice(0, -2) : s;
+  } catch {
+    return amount;
+  }
+}
+
+/** abcdef...123456 for long hex strings; short strings unchanged. */
+export function shortHash(h: string, keep = 8): string {
+  return h.length > keep * 2 + 3 ? `${h.slice(0, keep)}...${h.slice(-keep)}` : h;
+}
+
+export type Tone = "good" | "wait" | "bad" | "neutral";
+
+export function outcomeTone(outcome: Outcome | string): Tone {
+  switch (outcome) {
+    case "ALLOWED":
+    case "SIGNED":
+      return "good";
+    case "WAIT":
+      return "wait";
+    case "DENY":
+      return "bad";
+    default:
+      return "neutral";
+  }
+}
+
+/** One-line rendering of a value inside a key/value table. */
+export function inlineValue(v: unknown): string {
+  if (v === null || v === undefined) return "-";
+  if (typeof v === "string") return v;
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (Array.isArray(v) && v.every((x) => typeof x !== "object" || x === null)) {
+    return v.length > 8 ? `${v.slice(0, 8).join(", ")}, ... (${v.length} values)` : v.join(", ");
+  }
+  return JSON.stringify(v);
+}
