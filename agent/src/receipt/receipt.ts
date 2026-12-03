@@ -24,8 +24,14 @@ export type Outcome =
   | "DENY"
   | "EXPIRED"
   | "MALFORMED"
-  | "ENGINE_ERROR";
+  | "ENGINE_ERROR"
+  | "HOLD";
 
+/**
+ * HOLD is an Amber extension: the model proposed no action, so there was
+ * nothing to sign. It is kept apart from DENY so the log shows the
+ * difference between "the policy stopped it" and "the agent chose to wait".
+ */
 export const OUTCOMES: readonly Outcome[] = [
   "ALLOWED",
   "SIGNED",
@@ -34,6 +40,7 @@ export const OUTCOMES: readonly Outcome[] = [
   "EXPIRED",
   "MALFORMED",
   "ENGINE_ERROR",
+  "HOLD",
 ];
 
 /** What the policy decoded from the transaction it was asked about. */
@@ -66,9 +73,40 @@ export type DecisionRecord = {
   purpose?: { note?: string; ref?: string };
   /** content_sha256 of the previous receipt in this agent's chain. */
   prev?: string;
-  /** Present only on the receipt that follows an approved WAIT. */
-  approval?: { by: string; at: string; signature: string };
+  /**
+   * Present only on the receipt that follows an approved WAIT.
+   * by = approver EVM address; wait = content_sha256 of the WAIT receipt;
+   * signature = EIP-191 by `by` over APPROVAL_PREFIX + wait. scheduleSignTx is
+   * set when the approval was given on-chain with ScheduleSign.
+   */
+  approval?: { by: string; at: string; signature: string; wait?: string; scheduleSignTx?: string };
+  /**
+   * WAIT: { scheduleId } when a Hedera schedule holds the exact transaction.
+   * SIGNED: { transactionId } of the transaction that followed; both when a
+   * scheduled transaction executed after approval.
+   */
+  execution?: { transactionId?: string; scheduleId?: string; consensusTimestamp?: string };
 };
+
+export const APPROVAL_PREFIX = "amber-approve-v1:";
+
+/** Checks that record.approval was signed by its approver for that WAIT receipt. */
+export function verifyApproval(record: DecisionRecord): Verification {
+  const a = record.approval;
+  if (!a) return { ok: true, problems: [] };
+  const problems: string[] = [];
+  if (!a.wait || !/^[0-9a-f]{64}$/.test(a.wait)) {
+    problems.push("approval.wait is missing or not a receipt hash");
+    return { ok: false, problems };
+  }
+  try {
+    const signer = verifyMessage(APPROVAL_PREFIX + a.wait, a.signature);
+    if (signer.toLowerCase() !== a.by.toLowerCase()) problems.push("approval was not signed by approval.by");
+  } catch {
+    problems.push("approval signature cannot be parsed");
+  }
+  return { ok: problems.length === 0, problems };
+}
 
 export type DecisionReceipt = {
   version: typeof RECEIPT_VERSION;

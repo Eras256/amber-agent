@@ -1,15 +1,42 @@
 import { Wallet } from "ethers";
 import { describe, expect, it } from "vitest";
 import {
+  APPROVAL_PREFIX,
   buildReceipt,
   type DecisionRecord,
   policyHash,
   sha256Hex,
+  verifyApproval,
   verifyChain,
   verifyReceipt,
 } from "../src/receipt/receipt.js";
 
 const wallet = Wallet.createRandom();
+
+describe("verifyApproval", () => {
+  it("accepts an approval signed by its approver for that WAIT, and rejects the rest", async () => {
+    const approver = Wallet.createRandom();
+    const wait = "a".repeat(64);
+    const base = {
+      decision: { outcome: "ALLOWED" as const },
+      intent: {
+        amount: "1", asset: "HBAR", contextHash: "c".repeat(64), decimals: 8, from: wallet.address,
+        method: "swapExactETHForTokens", network: "eip155:296", nonce: "1", payloadHash: "p".repeat(64),
+        resource: "0.0.1183558", to: "0.0.19264",
+      },
+    };
+    const signature = await approver.signMessage(APPROVAL_PREFIX + wait);
+    const ok = { ...base, approval: { by: approver.address, at: "2026-12-03T00:00:00Z", signature, wait } };
+    expect(verifyApproval(ok)).toEqual({ ok: true, problems: [] });
+    expect(verifyApproval({ ...ok, approval: { ...ok.approval, by: wallet.address } }).problems).toContain(
+      "approval was not signed by approval.by",
+    );
+    expect(verifyApproval({ ...ok, approval: { ...ok.approval, wait: "b".repeat(64) } }).ok).toBe(false);
+    expect(verifyApproval(base)).toEqual({ ok: true, problems: [] });
+    const { wait: _drop, ...noWait } = ok.approval;
+    expect(verifyApproval({ ...base, approval: noWait }).problems).toEqual(["approval.wait is missing or not a receipt hash"]);
+  });
+});
 
 function record(over: Partial<DecisionRecord["decision"]> = {}, prev?: string): DecisionRecord {
   return {
