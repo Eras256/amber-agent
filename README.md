@@ -13,8 +13,27 @@ what it chose, and which rule stopped it.
 > Status: work in progress, built during ETHGlobal Agentic Markets (Dec 3-6, 2026).
 > Planning documents were drafted before the start; all code was written during the event.
 
-Sections still to come: Setup, Architecture, How the agent decides, Reused vs new.
+Sections still to come: Setup, Architecture, How the agent decides.
 AI usage is documented in [AI_USAGE.md](./AI_USAGE.md).
+
+## Reused vs new
+
+**Reused**
+
+- Public libraries: `ethers`, `zod`, and (as they land) the Hedera SDK, Hedera Agent Kit and
+  SaucerSwap plugin. Each is listed in `package.json` with its own license.
+- The receipt document shape is adapted from
+  [decision-receipt-v1](https://github.com/nirium-protocol/nirium-solana/blob/main/docs/decision-receipt-v1.md),
+  an open Apache-2.0 spec the team also maintains in another project (Nirium).
+  No code was reused; everything in this repo was written during the event.
+
+**New in Amber**
+
+- Receipt extensions: a hash chain (`prev`), the hash of the active policy (`policyHash`), the
+  forecast, the model's proposal and the decision to buy or skip paid data, all inside the signed
+  record.
+- Receipts for every decision, refusals and pending approvals included, written to HCS (in progress).
+- The agent loop, the policy, the value-of-information decision and the decisions page (in progress).
 
 ---
 
