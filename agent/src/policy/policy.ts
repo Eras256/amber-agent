@@ -17,6 +17,10 @@ export type PolicyConfig = {
   allowSwapOut: string[]; // token ids the agent may buy
   allowPayTo: string[]; // contract ids the agent may send HBAR to (routers)
   allowFeePayers: string[]; // x402 facilitator fee payers the agent accepts
+  /** Accounts the agent may pay for data (x402 payTo). A 402 quoting any other payee is refused. */
+  allowDataSellers: string[];
+  /** Lowercase EVM addresses whose signature can approve a WAIT. Never the agent's own key. */
+  allowApprovers: string[];
   approvalAboveTinybar: string; // swap above this -> WAIT ("0" = every swap waits)
   maxAmountTinybar: string; // swap above this -> DENY
   totalSpendCapTinybar: string; // fees + net loss over the run
@@ -37,6 +41,8 @@ export type SwapAction = {
 export type X402Action = {
   kind: "x402";
   feePayer: string;
+  /** Account the seller asks to be paid; must be an allowed data seller. */
+  payTo: string;
   amountTinybar: string;
   resource: string;
 };
@@ -73,6 +79,8 @@ export type PolicyIds = {
   router: string;
   swapOut: string[];
   x402FeePayers: string[];
+  approvers?: string[];
+  dataSellers?: string[];
 };
 
 /**
@@ -88,6 +96,8 @@ export function buildPolicy(network: "testnet" | "mainnet", usdPerHbar: number, 
     allowSwapOut: [...ids.swapOut],
     allowPayTo: [ids.router],
     allowFeePayers: [...ids.x402FeePayers],
+    allowDataSellers: [...(ids.dataSellers ?? [])],
+    allowApprovers: (ids.approvers ?? []).map((a) => a.toLowerCase()),
     approvalAboveTinybar: network === "mainnet" ? "0" : t(0.1),
     maxAmountTinybar: t(0.25),
     totalSpendCapTinybar: t(1.0),
@@ -99,7 +109,18 @@ export function buildPolicy(network: "testnet" | "mainnet", usdPerHbar: number, 
   };
 }
 
-export function evaluate(action: Action, state: PolicyState, cfg: PolicyConfig, nowMs: number): Verdict {
+/**
+ * opts.approved: a human approval for THIS action was already verified
+ * (signer in allowApprovers, not the agent). It only lifts the WAIT rule;
+ * every other limit is checked again at the time of execution.
+ */
+export function evaluate(
+  action: Action,
+  state: PolicyState,
+  cfg: PolicyConfig,
+  nowMs: number,
+  opts: { approved?: boolean } = {},
+): Verdict {
   const hash = policyHash(cfg);
   const v = (outcome: Verdict["outcome"], rule: string, reason: string): Verdict => ({
     outcome,
@@ -114,6 +135,9 @@ export function evaluate(action: Action, state: PolicyState, cfg: PolicyConfig, 
   if (action.kind === "x402") {
     if (!cfg.allowFeePayers.includes(action.feePayer)) {
       return v("DENY", "allowFeePayers", `facilitator fee payer ${action.feePayer} is not allowed`);
+    }
+    if (!cfg.allowDataSellers.includes(action.payTo)) {
+      return v("DENY", "allowDataSellers", `data seller ${action.payTo} is not allowed`);
     }
     const perCall = toBig(cfg.x402PerCallCapTinybar, "x402PerCallCapTinybar");
     if (amount > perCall) {
@@ -148,10 +172,12 @@ export function evaluate(action: Action, state: PolicyState, cfg: PolicyConfig, 
     }
   }
   const approvalAbove = toBig(cfg.approvalAboveTinybar, "approvalAboveTinybar");
-  if (amount > approvalAbove) {
+  if (amount > approvalAbove && !opts.approved) {
     return v("WAIT", "approvalAbove", `amount ${amount} tinybar is above ${approvalAbove}: needs human approval`);
   }
-  return v("ALLOWED", "swap", "swap within all limits");
+  return opts.approved && amount > approvalAbove
+    ? v("ALLOWED", "approved", "approved by an allowed human approver; all other limits re-checked")
+    : v("ALLOWED", "swap", "swap within all limits");
 }
 
 function toBig(s: string, field: string): bigint {

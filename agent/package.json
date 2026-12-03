@@ -11,7 +11,9 @@
     "topic:create": "tsx src/cli/create-topic.ts",
     "receipt:selftest": "tsx src/cli/selftest-receipt.ts",
     "loop": "tsx src/cli/loop.ts",
-    "setup:associate": "tsx src/cli/setup-associate.ts"
+    "setup:associate": "tsx src/cli/setup-associate.ts",
+    "approve": "tsx src/cli/approve.ts",
+    "setup:approver": "tsx src/cli/setup-approver.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
@@ -22,6 +24,8 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
     "@hiero-ledger/sdk": "^2.91.0",
+    "@x402/core": "^2.33.0",
+    "@x402/hedera": "^2.33.0",
     "ethers": "^6.17.0",
     "zod": "^4.6.7"
   }

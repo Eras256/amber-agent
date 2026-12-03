@@ -1,5 +1,7 @@
 import { assessInfoValue, DEFAULT_FORECAST, forecast, type Forecast, type InfoNeed } from "../forecast/forecast.js";
-import { evaluate, type PolicyConfig, type SwapAction, type Verdict } from "../policy/policy.js";
+import { evaluate, type PolicyConfig, type SwapAction, type Verdict, type X402Action } from "../policy/policy.js";
+import type { BuyResult } from "../x402/buy.js";
+import { cleanQuote } from "../x402/quote.js";
 import type { Proposal, Proposer, ProposalResult } from "../proposer/proposer.js";
 import { canonical } from "../receipt/canonical.js";
 import {
@@ -34,6 +36,8 @@ export type TickDeps = {
   getBalanceTinybar: () => Promise<string>;
   /** Builds and submits ALLOWED swaps. Without it, ALLOWED is recorded but not executed. */
   executor?: Executor;
+  /** Buys the extra data point over x402; the gate is the policy. Without it, "buy" is recorded but not purchased. */
+  buyData?: (gate: (a: X402Action) => Verdict) => Promise<BuyResult>;
   priceSource: string;
   publish: (doc: DecisionReceipt) => Promise<{ sequenceNumber: number; consensusTimestamp: string }>;
   now: () => number;
@@ -65,13 +69,50 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
 
   const f = forecast(state.samples);
   const infoNeed = assessInfoValue(f);
-  // x402 purchase is wired in a later step; until then the decision is recorded honestly as not executed.
-  const infoPurchase = {
+  // Value of information: buy the extra data point only when it is worth it,
+  // and only through the policy (fee payer, seller, per-call and total caps).
+  let infoPurchase: Record<string, unknown> = {
     decision: infoNeed.decision,
     reason: infoNeed.reason,
     costTinybar: "0",
-    source: infoNeed.decision === "buy" ? "not purchased yet: x402 client not wired" : "none",
+    source: infoNeed.decision === "buy" ? "not purchased: no data seller configured" : "none",
   };
+  let extraData: Record<string, unknown> | undefined;
+  if (infoNeed.decision === "buy" && deps.buyData) {
+    const gate = (a: X402Action) => evaluate(a, state, deps.policy, now);
+    let bought: BuyResult;
+    try {
+      bought = await deps.buyData(gate);
+    } catch (e) {
+      bought = { status: "failed", source: "x402", reason: (e as Error).message };
+    }
+    if (bought.status === "paid") {
+      // the payment happened, so it counts, even if the response turns out unusable
+      state.x402SpentTinybar = (BigInt(state.x402SpentTinybar) + BigInt(bought.costTinybar)).toString();
+      const quote = cleanQuote(bought.data);
+      if (quote) extraData = quote;
+      infoPurchase = {
+        ...infoPurchase,
+        costTinybar: bought.costTinybar,
+        source: bought.source,
+        payTo: bought.payTo,
+        settlementTx: bought.settlementTx,
+        ...(quote ? {} : { failed: "unexpected seller response" }),
+      };
+    } else if (bought.status === "free") {
+      const quote = cleanQuote(bought.data);
+      if (quote) extraData = quote;
+      infoPurchase = {
+        ...infoPurchase,
+        source: `${bought.source} (served without payment)`,
+        ...(quote ? {} : { failed: "unexpected seller response" }),
+      };
+    } else if (bought.status === "refused") {
+      infoPurchase = { ...infoPurchase, source: bought.source, payTo: bought.payTo, refused: `${bought.rule}: ${bought.reason}` };
+    } else {
+      infoPurchase = { ...infoPurchase, source: bought.source, failed: bought.reason };
+    }
+  }
 
   let balanceTinybar = "0";
   try {
@@ -85,6 +126,7 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
     result = await deps.proposer.propose({
       forecast: f,
       infoNeed,
+      ...(extraData ? { extraData } : {}),
       balanceTinybar,
       spentTinybar: state.spentTinybar,
       allowedTokensOut: deps.policy.allowSwapOut,
@@ -138,13 +180,44 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
 
   state.nonce += 1;
   const record = buildRecord({ state, deps, f, infoNeed, infoPurchase, result, proposal, outcome, reason, hash, now });
+  if (outcome === "WAIT") record.decision.approvers = [...deps.policy.allowApprovers];
+  const r = await publishAndMaybeExecute(record, planned, state, deps, now);
+  if (outcome === "WAIT" && proposal?.action === "swap") {
+    state.pending.push({
+      waitHash: r.receipt.content_sha256,
+      waitDoc: r.receipt,
+      action: { kind: "swap", tokenOut: proposal.tokenOut ?? "", payTo: deps.router, amountTinybar: proposal.amountTinybar },
+      createdAtMs: now,
+      expiresAtMs: now + deps.policy.waitExpiresMs,
+    });
+  }
+  return r;
+}
+
+/**
+ * Publishes the decision receipt. If it is ALLOWED with a planned swap (bound
+ * through payloadHash), signs and submits exactly that swap and publishes a
+ * SIGNED receipt (or ENGINE_ERROR) chained to it. Spend and the rate limit
+ * move only after a confirmed execution. Shared by fresh decisions and by
+ * approved WAITs, so both take the same path.
+ */
+export async function publishAndMaybeExecute(
+  record: DecisionRecord,
+  planned: Planned | null,
+  state: LoopState,
+  deps: Pick<TickDeps, "signer" | "publish" | "executor">,
+  now: number,
+): Promise<Extract<TickResult, { status: "published" }>> {
   if (planned) record.intent.payloadHash = planned.payloadHash;
+  if (state.prev) record.prev = state.prev;
   const doc = await buildReceipt(record, deps.signer);
   const published = await deps.publish(doc);
   state.prev = doc.content_sha256;
-  if (!planned || !deps.executor) return { status: "published", outcome, reason, ...published, receipt: doc };
+  const outcome = record.decision.outcome;
+  if (!planned || !deps.executor || outcome !== "ALLOWED") {
+    return { status: "published", outcome, reason: record.decision.reason ?? "", ...published, receipt: doc };
+  }
 
-  // Sign and submit exactly the planned swap; record what happened either way.
   let follow: DecisionRecord;
   try {
     const ex = await deps.executor.execute(planned);
@@ -166,8 +239,13 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
   const followDoc = await buildReceipt(follow, deps.signer);
   const followPub = await deps.publish(followDoc);
   state.prev = followDoc.content_sha256;
-  const fo = follow.decision.outcome;
-  return { status: "published", outcome: fo, reason: follow.decision.reason ?? "", ...followPub, receipt: followDoc };
+  return {
+    status: "published",
+    outcome: follow.decision.outcome,
+    reason: follow.decision.reason ?? "",
+    ...followPub,
+    receipt: followDoc,
+  };
 }
 
 function buildRecord(a: {

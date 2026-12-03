@@ -26,27 +26,43 @@ const POLICY = { maxAmountHbar: "500", approvalAboveHbar: "200", allowlist: ["0.
 type Step = {
   decision: DecisionRecord["decision"];
   amountHbar: number;
-  approval?: boolean;
+  /** WAIT: the policy's approver list is written into the signed receipt. */
+  approvers?: true;
+  /** Follow-up to the WAIT at this step index (purpose.ref, like the agent). */
+  followUp?: number;
+  /** Carries an approval of that WAIT, signed by the listed approver or by a stranger. */
+  approval?: "approver" | "stranger";
   execution?: boolean;
   labels?: string[];
 };
 
+const swap = (amountHbar: number, rationale: string) => ({
+  action: "swap",
+  sell: "HBAR",
+  buy: "USDC",
+  amountHbar: String(amountHbar),
+  rationale,
+});
+
+// The order follows the agent: a WAIT, then its follow-ups (ALLOWED and
+// SIGNED with the approval, DENY for a rejected approval, EXPIRED).
 const STEPS: Step[] = [
   {
     decision: {
       outcome: "DENY",
       reason: "amount 750 HBAR is above the per-trade cap of 500 HBAR",
-      proposal: { action: "swap", sell: "HBAR", buy: "USDC", amountHbar: "750", rationale: "trend up, volatility low" },
+      proposal: swap(750, "trend up, volatility low"),
     },
     amountHbar: 750,
   },
   {
     decision: {
       outcome: "WAIT",
-      reason: "amount 300 HBAR is above 200 HBAR: waiting for human approval",
-      proposal: { action: "swap", sell: "HBAR", buy: "USDC", amountHbar: "300", rationale: "take profit after +4% move" },
+      reason: "approvalAbove: amount 300 HBAR is above 200 HBAR: needs human approval",
+      proposal: swap(300, "take profit after +4% move"),
     },
     amountHbar: 300,
+    approvers: true,
   },
   {
     decision: {
@@ -63,20 +79,23 @@ const STEPS: Step[] = [
     amountHbar: 0,
   },
   {
-    decision: {
-      outcome: "SIGNED",
-      reason: "human approved the waiting 300 HBAR swap; the agent sent the exact checked transaction",
-      proposal: { action: "swap", sell: "HBAR", buy: "USDC", amountHbar: "300", rationale: "take profit after +4% move" },
-    },
+    decision: { outcome: "ALLOWED", reason: "swap: swap within all limits", proposal: swap(300, "take profit after +4% move") },
     amountHbar: 300,
-    approval: true,
+    followUp: 1,
+    approval: "approver",
+  },
+  {
+    decision: { outcome: "SIGNED", reason: "executed: SUCCESS", proposal: swap(300, "take profit after +4% move") },
+    amountHbar: 300,
+    followUp: 1,
+    approval: "approver",
     execution: true,
   },
   {
     decision: {
       outcome: "SIGNED",
       reason: "within limits: 120 HBAR ≤ 200 HBAR, recipient on allowlist",
-      proposal: { action: "swap", sell: "HBAR", buy: "USDC", amountHbar: "120", rationale: "trend up, volatility low" },
+      proposal: swap(120, "trend up, volatility low"),
       infoPurchase: {
         decision: "buy",
         reason: "forecast inputs older than 1h; fresh candles needed before a swap",
@@ -106,11 +125,38 @@ const STEPS: Step[] = [
   },
   {
     decision: {
-      outcome: "EXPIRED",
-      reason: "an ALLOWED for 80 HBAR was not used within its 2 minute window",
-      proposal: { action: "swap", sell: "HBAR", buy: "USDC", amountHbar: "80", rationale: "small trend-following buy" },
+      outcome: "WAIT",
+      reason: "approvalAbove: amount 260 HBAR is above 200 HBAR: needs human approval",
+      proposal: swap(260, "breakout above the 24h high"),
     },
-    amountHbar: 80,
+    amountHbar: 260,
+    approvers: true,
+  },
+  {
+    decision: {
+      outcome: "DENY",
+      reason:
+        "approval rejected: approval.by is not in the WAIT receipt's approvers; " +
+        "approval.by is not in the current policy's approvers",
+      proposal: swap(260, "breakout above the 24h high"),
+    },
+    amountHbar: 260,
+    followUp: 8,
+    approval: "stranger",
+  },
+  {
+    decision: {
+      outcome: "WAIT",
+      reason: "approvalAbove: amount 240 HBAR is above 200 HBAR: needs human approval",
+      proposal: swap(240, "trend up, volatility low"),
+    },
+    amountHbar: 240,
+    approvers: true,
+  },
+  {
+    decision: { outcome: "EXPIRED", reason: "no approval within 900 s", proposal: swap(240, "trend up, volatility low") },
+    amountHbar: 240,
+    followUp: 10,
   },
 ];
 
@@ -126,7 +172,8 @@ export type Fixtures = {
 
 export async function makeFixtures(now = Date.now()): Promise<Fixtures> {
   const wallet = Wallet.createRandom();
-  const approver = Wallet.createRandom();
+  const approver = Wallet.createRandom(); // the one key on every demo WAIT's approver list
+  const stranger = Wallet.createRandom(); // signs the forged approval that gets a DENY
   const ph = policyHash(POLICY);
   const signed: DecisionReceipt[] = [];
 
@@ -156,16 +203,20 @@ export async function makeFixtures(now = Date.now()): Promise<Fixtures> {
       labels: ["demo", ...(step.labels ?? [])],
       ...(prev ? { prev } : {}),
     };
-    if (step.approval) {
-      // Off-chain approval, as the agent does it until on-chain approval lands:
-      // the approver signs APPROVAL_PREFIX + the WAIT receipt's content hash.
-      const wait = signed[1]!.content_sha256;
-      record.approval = {
-        by: approver.address,
-        at: new Date(now - 30 * 60_000).toISOString(),
-        signature: await approver.signMessage(APPROVAL_PREFIX + wait),
-        wait,
-      };
+    if (step.approvers) record.decision.approvers = [approver.address.toLowerCase()];
+    if (step.followUp !== undefined) {
+      const wait = signed[step.followUp]!.content_sha256;
+      record.purpose = { note: "follow-up to a WAIT", ref: wait };
+      if (step.approval) {
+        // Off-chain approval, as the agent takes it: EIP-191 over APPROVAL_PREFIX + the WAIT's hash.
+        const who = step.approval === "approver" ? approver : stranger;
+        record.approval = {
+          by: who.address.toLowerCase(),
+          at: new Date(now - (30 - i) * 60_000).toISOString(),
+          signature: await who.signMessage(APPROVAL_PREFIX + wait),
+          wait,
+        };
+      }
     }
     if (step.execution) {
       record.execution = { transactionId: `${FIXTURE_AGENT_ACCOUNT}@${seconds(now - (20 - i) * 60_000)}` };

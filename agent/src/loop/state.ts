@@ -2,6 +2,17 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { PricePoint } from "../forecast/forecast.js";
+import type { SwapAction } from "../policy/policy.js";
+import type { DecisionReceipt } from "../receipt/receipt.js";
+
+/** A WAIT that a human may still approve (off-chain signature) before it expires. */
+export type PendingWait = {
+  waitHash: string;
+  waitDoc: DecisionReceipt;
+  action: SwapAction;
+  createdAtMs: number;
+  expiresAtMs: number;
+};
 
 /**
  * Loop state, kept OUTSIDE the repo (default ~/.amber-state/<network>.json,
@@ -17,6 +28,7 @@ export type LoopState = {
   x402SpentTinybar: string;
   lastSwapAtMs: number | null;
   samples: PricePoint[];
+  pending: PendingWait[];
 };
 
 export const MAX_SAMPLES = 200;
@@ -31,6 +43,7 @@ export function emptyState(network: "testnet" | "mainnet"): LoopState {
     x402SpentTinybar: "0",
     lastSwapAtMs: null,
     samples: [],
+    pending: [],
   };
 }
 
@@ -44,6 +57,7 @@ export function loadState(file: string, network: "testnet" | "mainnet"): LoopSta
   if (s.version !== 1 || s.network !== network) {
     throw new Error(`state file ${file} is for ${s.network} v${s.version}, not ${network} v1`);
   }
+  s.pending ??= []; // files written before WAIT approval existed
   return s;
 }
 
