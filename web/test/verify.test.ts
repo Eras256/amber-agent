@@ -64,3 +64,15 @@ describe("verifyEntries", async () => {
     expect(report.chain.ok).toBe(true);
   });
 });
+
+describe("fixture infoPurchase", () => {
+  it("uses the agent's shape: decision, reason, costTinybar, source", async () => {
+    const fx = await makeFixtures(1_796_000_000_000);
+    const purchases = fx.signed.map((r) => r.record.decision.infoPurchase).filter(Boolean);
+    expect(purchases.length).toBeGreaterThan(0);
+    for (const p of purchases) {
+      expect(Object.keys(p!).sort()).toEqual(["costTinybar", "decision", "reason", "source"]);
+      expect(["buy", "skip"]).toContain(p!.decision);
+    }
+  });
+});

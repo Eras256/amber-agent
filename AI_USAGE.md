@@ -24,6 +24,7 @@ with each change: one row per file or part.
 | web/src/verify.ts, web/src/fixtures.ts + test/verify.test.ts | Wrote the code and tests: per-receipt and chain checks, dev fixtures signed with a throwaway key and one tampered receipt | Chose what Verify checks and the tampered-receipt demo; reviewed |
 | web/index.html, web/src/main.ts, web/src/style.css, web/.env.example | Wrote the page: decisions list, receipt detail, Verify panel (hash, signature, chain link, payer) | Chose the screens, what each one shows and the demo story; reviewed screenshots |
 | web/src/format.ts + test/format.test.ts | Wrote the code and tests | Reviewed |
+| web/src/fixtures.ts, web/src/format.ts, web/src/main.ts (infoPurchase) | Aligned the demo infoPurchase with the agent's shape and formatted its cost | Gave the agent's infoPurchase shape; reviewed |
 
 ## Origin of the receipt format
 

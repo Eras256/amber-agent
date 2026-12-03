@@ -28,6 +28,13 @@ export function formatAmount(amount: string, decimals: number): string {
   }
 }
 
+/** Tinybar (1 HBAR = 10^8) -> "0.05 HBAR (5000000 tinybar)". */
+export function formatTinybar(tinybar: unknown): string {
+  const t = String(tinybar ?? "");
+  if (!/^\d+$/.test(t)) return inlineValue(tinybar);
+  return `${formatAmount(t, 8)} HBAR (${t} tinybar)`;
+}
+
 /** abcdef...123456 for long hex strings; short strings unchanged. */
 export function shortHash(h: string, keep = 8): string {
   return h.length > keep * 2 + 3 ? `${h.slice(0, keep)}...${h.slice(-keep)}` : h;

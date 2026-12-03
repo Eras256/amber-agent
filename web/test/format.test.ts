@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { consensusDate, formatAmount, inlineValue, outcomeTone, shortHash } from "../src/format.js";
+import { consensusDate, formatAmount, formatTinybar, inlineValue, outcomeTone, shortHash } from "../src/format.js";
 
 describe("format", () => {
   it("reads consensus timestamps", () => {
@@ -11,6 +11,12 @@ describe("format", () => {
     expect(formatAmount("30000000000", 8)).toBe("300");
     expect(formatAmount("12345", 8)).toBe("0.00012345");
     expect(formatAmount("not a number", 8)).toBe("not a number");
+  });
+
+  it("formats tinybar costs", () => {
+    expect(formatTinybar("5000000")).toBe("0.05 HBAR (5000000 tinybar)");
+    expect(formatTinybar("0")).toBe("0 HBAR (0 tinybar)");
+    expect(formatTinybar(undefined)).toBe("-");
   });
 
   it("shortens long hashes only", () => {
