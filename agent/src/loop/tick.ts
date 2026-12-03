@@ -1,6 +1,7 @@
 import { assessInfoValue, DEFAULT_FORECAST, forecast, type Forecast, type InfoNeed } from "../forecast/forecast.js";
 import { evaluate, type PolicyConfig, type SwapAction, type Verdict, type X402Action } from "../policy/policy.js";
 import type { BuyResult } from "../x402/buy.js";
+import { cleanQuote } from "../x402/quote.js";
 import type { Proposal, Proposer, ProposalResult } from "../proposer/proposer.js";
 import { canonical } from "../receipt/canonical.js";
 import {
@@ -86,18 +87,26 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
       bought = { status: "failed", source: "x402", reason: (e as Error).message };
     }
     if (bought.status === "paid") {
+      // the payment happened, so it counts, even if the response turns out unusable
       state.x402SpentTinybar = (BigInt(state.x402SpentTinybar) + BigInt(bought.costTinybar)).toString();
-      extraData = bought.data as Record<string, unknown>;
+      const quote = cleanQuote(bought.data);
+      if (quote) extraData = quote;
       infoPurchase = {
         ...infoPurchase,
         costTinybar: bought.costTinybar,
         source: bought.source,
         payTo: bought.payTo,
         settlementTx: bought.settlementTx,
+        ...(quote ? {} : { failed: "unexpected seller response" }),
       };
     } else if (bought.status === "free") {
-      extraData = bought.data as Record<string, unknown>;
-      infoPurchase = { ...infoPurchase, source: `${bought.source} (served without payment)` };
+      const quote = cleanQuote(bought.data);
+      if (quote) extraData = quote;
+      infoPurchase = {
+        ...infoPurchase,
+        source: `${bought.source} (served without payment)`,
+        ...(quote ? {} : { failed: "unexpected seller response" }),
+      };
     } else if (bought.status === "refused") {
       infoPurchase = { ...infoPurchase, source: bought.source, payTo: bought.payTo, refused: `${bought.rule}: ${bought.reason}` };
     } else {
