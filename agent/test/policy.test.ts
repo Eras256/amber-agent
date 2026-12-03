@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { buildPolicy, evaluate, type PolicyState, usdToTinybar } from "../src/policy/policy.js";
 import { policyHash } from "../src/receipt/receipt.js";
 
-const IDS = { router: "0.0.19264", swapOut: ["0.0.1183558"], x402FeePayers: ["0.0.7162784"] };
+const IDS = {
+  router: "0.0.19264",
+  swapOut: ["0.0.1183558"],
+  x402FeePayers: ["0.0.7162784"],
+  dataSellers: ["0.0.11716440"],
+};
 const RATE = 0.05; // USD per HBAR: 1 USD = 20 HBAR = 2,000,000,000 tinybar
 const testnet = buildPolicy("testnet", RATE, IDS);
 const mainnet = buildPolicy("mainnet", RATE, IDS);
@@ -74,17 +79,24 @@ describe("policy: mainnet", () => {
 });
 
 describe("policy: x402 data purchases have their own caps", () => {
-  const buy = (amountUsd: number, feePayer = "0.0.7162784") => ({
+  const buy = (amountUsd: number, feePayer = "0.0.7162784", payTo = "0.0.11716440") => ({
     kind: "x402" as const,
     feePayer,
+    payTo,
     amountTinybar: usd(amountUsd),
     resource: "/price",
   });
-  it("allows a cheap purchase from an allowed facilitator", () => {
+  it("allows a cheap purchase from an allowed facilitator and seller", () => {
     expect(evaluate(buy(0.001), fresh, testnet, NOW)).toMatchObject({ outcome: "ALLOWED", rule: "x402" });
   });
   it("denies an unknown facilitator", () => {
     expect(evaluate(buy(0.001, "0.0.1"), fresh, testnet, NOW).rule).toBe("allowFeePayers");
+  });
+  it("denies a 402 that quotes a payee other than the allowed seller", () => {
+    expect(evaluate(buy(0.001, "0.0.7162784", "0.0.666"), fresh, testnet, NOW)).toMatchObject({
+      outcome: "DENY",
+      rule: "allowDataSellers",
+    });
   });
   it("denies above the per-call cap", () => {
     expect(evaluate(buy(0.02), fresh, testnet, NOW).rule).toBe("x402PerCallCap");

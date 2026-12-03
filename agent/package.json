@@ -24,6 +24,8 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
     "@hiero-ledger/sdk": "^2.91.0",
+    "@x402/core": "^2.33.0",
+    "@x402/hedera": "^2.33.0",
     "ethers": "^6.17.0",
     "zod": "^4.6.7"
   }

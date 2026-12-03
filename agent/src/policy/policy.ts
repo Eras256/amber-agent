@@ -17,6 +17,8 @@ export type PolicyConfig = {
   allowSwapOut: string[]; // token ids the agent may buy
   allowPayTo: string[]; // contract ids the agent may send HBAR to (routers)
   allowFeePayers: string[]; // x402 facilitator fee payers the agent accepts
+  /** Accounts the agent may pay for data (x402 payTo). A 402 quoting any other payee is refused. */
+  allowDataSellers: string[];
   /** Lowercase EVM addresses whose signature can approve a WAIT. Never the agent's own key. */
   allowApprovers: string[];
   approvalAboveTinybar: string; // swap above this -> WAIT ("0" = every swap waits)
@@ -39,6 +41,8 @@ export type SwapAction = {
 export type X402Action = {
   kind: "x402";
   feePayer: string;
+  /** Account the seller asks to be paid; must be an allowed data seller. */
+  payTo: string;
   amountTinybar: string;
   resource: string;
 };
@@ -76,6 +80,7 @@ export type PolicyIds = {
   swapOut: string[];
   x402FeePayers: string[];
   approvers?: string[];
+  dataSellers?: string[];
 };
 
 /**
@@ -91,6 +96,7 @@ export function buildPolicy(network: "testnet" | "mainnet", usdPerHbar: number, 
     allowSwapOut: [...ids.swapOut],
     allowPayTo: [ids.router],
     allowFeePayers: [...ids.x402FeePayers],
+    allowDataSellers: [...(ids.dataSellers ?? [])],
     allowApprovers: (ids.approvers ?? []).map((a) => a.toLowerCase()),
     approvalAboveTinybar: network === "mainnet" ? "0" : t(0.1),
     maxAmountTinybar: t(0.25),
@@ -129,6 +135,9 @@ export function evaluate(
   if (action.kind === "x402") {
     if (!cfg.allowFeePayers.includes(action.feePayer)) {
       return v("DENY", "allowFeePayers", `facilitator fee payer ${action.feePayer} is not allowed`);
+    }
+    if (!cfg.allowDataSellers.includes(action.payTo)) {
+      return v("DENY", "allowDataSellers", `data seller ${action.payTo} is not allowed`);
     }
     const perCall = toBig(cfg.x402PerCallCapTinybar, "x402PerCallCapTinybar");
     if (amount > perCall) {

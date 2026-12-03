@@ -10,6 +10,7 @@ import { lastReceipt } from "../hcs/last-receipt.js";
 import { publishReceipt } from "../hcs/receipts-topic.js";
 import { tick, type Executor, type TickDeps } from "../loop/tick.js";
 import { approvalsDir, processPending } from "../loop/approvals.js";
+import { buyData } from "../x402/buy.js";
 import { applySlippage, executeSwap, quoteOut, swapPayloadHash, type SwapPlan } from "../exec/saucerswap.js";
 import { loadState, saveState, stateFile } from "../loop/state.js";
 import { fetchHbarUsd, PRICE_SOURCE } from "../market/price.js";
@@ -17,7 +18,14 @@ import { buildPolicy } from "../policy/policy.js";
 import { makeProposer } from "../proposer/proposer.js";
 
 /** Testnet ids (SaucerSwap docs: V1 RouterV3 and SAUCE; Blocky402 testnet fee payer). */
-const TESTNET_IDS = { router: "0.0.19264", swapOut: ["0.0.1183558"], x402FeePayers: ["0.0.7162784"] };
+const TESTNET_IDS = {
+  router: "0.0.19264",
+  swapOut: ["0.0.1183558"],
+  x402FeePayers: ["0.0.7162784"],
+  // oracle7.lien.eth, a third-party seller found in Blocky402's bazaar (payTo from its 402 and its root page)
+  dataSellers: ["0.0.11716440"],
+};
+const DATA_URL = "https://oracle7-production.up.railway.app/quote/HBAR-USD";
 const TESTNET_WHBAR = "0.0.15058"; // SaucerSwap docs: WHBAR token (testnet)
 const SWAP_GAS = 250_000; // a testnet swap used 143,879 gas
 const SLIPPAGE_BPS = 200;
@@ -113,6 +121,17 @@ const deps: TickDeps = {
   },
   priceSource: PRICE_SOURCE,
   ...(execute ? { executor } : {}),
+  buyData: (gate) =>
+    buyData(
+      DATA_URL,
+      {
+        accountId: operator.accountId.toString(),
+        privateKeyHex: process.env.HEDERA_OPERATOR_KEY!,
+        network: "hedera:testnet",
+        maxPerPaymentTinybar: policy.x402PerCallCapTinybar,
+      },
+      gate,
+    ),
   publish: async (doc) => publishReceipt(client, topicId, doc, operator.key),
   now: () => Date.now(),
 };
