@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.log
+
+# secrets never enter the repo
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# hedera-harness run artifacts
+.harness/runs/
