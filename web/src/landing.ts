@@ -15,8 +15,8 @@ export function hero(): HTMLElement {
     h(
       "p",
       { class: "lead" },
-      "Amber is an AI agent that trades only its own team funds on Hedera and writes every decision, " +
-        "refusals included, as a signed receipt that anyone can verify.",
+      "Amber is an AI agent built to trade only its own team funds on Hedera. Every decision it makes, " +
+        "refusals included, is written as a signed receipt that anyone can verify.",
     ),
     h(
       "div",
