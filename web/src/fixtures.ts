@@ -16,7 +16,7 @@ import { bytesToBase64, type MirrorMessage } from "./mirror.js";
 
 export const FIXTURE_TOPIC_ID = "0.0.1001";
 export const FIXTURE_AGENT_ACCOUNT = "0.0.5005";
-/** Index (0-based) of the receipt that is edited after signing: a refusal rewritten as ALLOWED. */
+/** Index (0-based) of the receipt that is edited after signing: a HOLD rewritten as ALLOWED. */
 export const FIXTURE_TAMPERED_INDEX = 2;
 
 const CHUNK_BYTES = 1024;
@@ -49,7 +49,7 @@ const STEPS: Step[] = [
   },
   {
     decision: {
-      outcome: "DENY",
+      outcome: "HOLD",
       reason: "model proposed hold: forecast confidence below 0.55",
       proposal: { action: "hold", rationale: "mixed signals" },
       infoPurchase: {

@@ -74,6 +74,8 @@ export function outcomeNote(outcome: string): string {
       return "The model's answer could not be used as a proposal. No transaction was sent.";
     case "ENGINE_ERROR":
       return "The agent hit an error before it could decide. No transaction was sent.";
+    case "HOLD":
+      return "The model proposed no action, so there was nothing to sign.";
     default:
       return "Unknown outcome.";
   }
