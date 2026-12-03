@@ -1,0 +1,73 @@
+import { Wallet } from "ethers";
+import { describe, expect, it } from "vitest";
+import {
+  buildReceipt,
+  type DecisionRecord,
+  policyHash,
+  verifyChain,
+  verifyReceipt,
+} from "../src/receipt/receipt.js";
+
+const wallet = Wallet.createRandom();
+
+function record(over: Partial<DecisionRecord["decision"]> = {}, prev?: string): DecisionRecord {
+  return {
+    decision: { outcome: "DENY", policyVersion: "rules-v1+ext.1", reason: "to not in allowlist", ...over },
+    intent: {
+      amount: "100000000",
+      asset: "HBAR",
+      contextHash: "c".repeat(64),
+      decimals: 8,
+      from: wallet.address,
+      method: "swapExactETHForTokens",
+      network: "eip155:296",
+      nonce: "1",
+      payloadHash: "p".repeat(64),
+      resource: "0.0.19264",
+      to: "0.0.19264",
+    },
+    labels: ["test"],
+    ...(prev ? { prev } : {}),
+  };
+}
+
+describe("decision receipts", () => {
+  it("builds a receipt that verifies", async () => {
+    const doc = await buildReceipt(record(), wallet);
+    expect(doc.version).toBe("amber-decision-v1");
+    expect(doc.agent.statement).toBe(`amber-audit-v1:${doc.content_sha256}`);
+    expect(verifyReceipt(doc)).toEqual({ ok: true, problems: [] });
+  });
+
+  it("detects an edited record", async () => {
+    const doc = await buildReceipt(record(), wallet);
+    doc.record.decision.outcome = "ALLOWED";
+    const v = verifyReceipt(doc);
+    expect(v.ok).toBe(false);
+    expect(v.problems).toContain("content_sha256 does not match the record");
+  });
+
+  it("detects a signature from another key", async () => {
+    const doc = await buildReceipt(record(), wallet);
+    doc.agent.signature = await Wallet.createRandom().signMessage(doc.agent.statement);
+    expect(verifyReceipt(doc).problems).toContain("signature was not made by agent.key");
+  });
+
+  it("refuses to sign when the signer is not the payer", async () => {
+    await expect(buildReceipt(record(), Wallet.createRandom())).rejects.toThrow(/must be the payer/);
+  });
+
+  it("chains receipts and detects a missing link", async () => {
+    const a = await buildReceipt(record(), wallet);
+    const b = await buildReceipt(record({ outcome: "WAIT" }, a.content_sha256), wallet);
+    const c = await buildReceipt(record({ outcome: "ALLOWED" }, b.content_sha256), wallet);
+    expect(verifyChain([a, b, c]).ok).toBe(true);
+    expect(verifyChain([a, c]).problems).toEqual(["receipt 1 does not point at receipt 0"]);
+  });
+
+  it("policyHash ignores key order but changes with any limit", () => {
+    const h1 = policyHash({ maxAmount: "25", approvalAbove: "10" });
+    expect(policyHash({ approvalAbove: "10", maxAmount: "25" })).toBe(h1);
+    expect(policyHash({ approvalAbove: "11", maxAmount: "25" })).not.toBe(h1);
+  });
+});

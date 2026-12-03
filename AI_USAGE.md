@@ -16,5 +16,8 @@ with each change: one row per file or part.
 | Planning documents | Drafted before the event start from the team's idea; no code | Decided scope, reviewed and edited |
 | README.md, AI_USAGE.md, .gitignore | Drafted | Reviewed |
 | LICENSE | None (official Apache-2.0 text) | Chose the license |
+| agent/ workspace setup, agent/src/config.ts + test | Wrote the code and tests | Chose the stack; decided that the model is set by config and mainnet is off by default |
+| agent/src/receipt/canonical.ts + test | Wrote the code and tests | Reviewed |
+| agent/src/receipt/receipt.ts + test | Wrote the code and tests from the public nirium-decision-v1 spec and the team's extensions | Chose the receipt fields and extensions (prev, policyHash, forecast, proposal, infoPurchase, approval) |
 
 Rows for the code are added as each part lands.
