@@ -35,6 +35,7 @@ with each change: one row per file or part.
 | vercel.json, decisions page deploy | Wrote vercel.json and checked the root build locally; ran the Vercel CLI deploy from a clean clone of main on 2026-12-03 (no Git integration) and checked the live page in a browser (Verify all, HashScan links, requests only to the mirror node) | Chose Vercel; deployed under Monse's own Vercel account; set the three public build values (network, topic id, agent account) |
 | web/src/main.ts (env keys) | Passed only the three VITE_AMBER_* keys to readConfig and checked with a probe build that other VITE_* variables are no longer inlined | Spotted the host observability config in the live bundle; reviewed |
 | web/src/landing.ts, web/src/dom.ts, web/src/routes.ts + test/routes.test.ts, web/src/main.ts, web/src/style.css, web/src/format.ts (landing) | Wrote the landing (hero, how it works, why it matters, live proof from the real topic, footer), the routes and the responsive styles; checked at 375, 768 and 1280 px against the live topic | Set the structure and the rule to claim only what is on main; reviewed the copy and screenshots |
+| web/src/main.ts, web/src/format.ts, web/src/fixtures.ts, web/src/style.css + test/format.test.ts (receipt states) | Wrote the outcome explanations, the swap transaction line, the SCRIPTED badge and the demo receipts for MALFORMED, ENGINE_ERROR and EXPIRED | Asked for each state and the scripted label; reviewed screenshots |
 
 ## Origin of the receipt format
 
