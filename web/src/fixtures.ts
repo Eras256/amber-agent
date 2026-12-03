@@ -7,6 +7,7 @@
 
 import { Wallet } from "ethers";
 import {
+  APPROVAL_PREFIX,
   buildReceipt,
   type DecisionReceipt,
   type DecisionRecord,
@@ -63,12 +64,13 @@ const STEPS: Step[] = [
   },
   {
     decision: {
-      outcome: "ALLOWED",
-      reason: "human approved the waiting 300 HBAR swap",
+      outcome: "SIGNED",
+      reason: "human approved the waiting 300 HBAR swap; the agent sent the exact checked transaction",
       proposal: { action: "swap", sell: "HBAR", buy: "USDC", amountHbar: "300", rationale: "take profit after +4% move" },
     },
     amountHbar: 300,
     approval: true,
+    execution: true,
   },
   {
     decision: {
@@ -130,7 +132,7 @@ export async function makeFixtures(now = Date.now()): Promise<Fixtures> {
 
   for (const [i, step] of STEPS.entries()) {
     const prev = signed[i - 1]?.content_sha256;
-    const record: DecisionRecord & { execution?: { transactionId: string } } = {
+    const record: DecisionRecord = {
       decision: {
         policyVersion: "rules-v1",
         policyHash: ph,
@@ -155,15 +157,18 @@ export async function makeFixtures(now = Date.now()): Promise<Fixtures> {
       ...(prev ? { prev } : {}),
     };
     if (step.approval) {
-      const waiting = signed[1]!;
+      // Off-chain approval, as the agent does it until on-chain approval lands:
+      // the approver signs APPROVAL_PREFIX + the WAIT receipt's content hash.
+      const wait = signed[1]!.content_sha256;
       record.approval = {
         by: approver.address,
         at: new Date(now - 30 * 60_000).toISOString(),
-        signature: await approver.signMessage(`amber-approve-v1:${waiting.content_sha256}`),
+        signature: await approver.signMessage(APPROVAL_PREFIX + wait),
+        wait,
       };
     }
     if (step.execution) {
-      record.execution = { transactionId: `${FIXTURE_AGENT_ACCOUNT}@${seconds(now - 5 * 60_000)}` };
+      record.execution = { transactionId: `${FIXTURE_AGENT_ACCOUNT}@${seconds(now - (20 - i) * 60_000)}` };
     }
     signed.push(await buildReceipt(record, wallet));
   }

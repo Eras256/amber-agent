@@ -57,6 +57,12 @@ export function hashscanMessageUrl(network: Network, consensusTimestamp: string)
   return `https://hashscan.io/${network}/transaction/${consensusTimestamp}`;
 }
 
+/** A Hedera schedule (0.0.N), for WAIT receipts whose transaction is held in a schedule. */
+export function hashscanScheduleUrl(network: Network, scheduleId: string): string {
+  if (!ENTITY_ID.test(scheduleId)) throw new Error(`not a schedule id: ${scheduleId}`);
+  return `https://hashscan.io/${network}/schedule/${scheduleId}`;
+}
+
 /** A Hedera transaction, by transaction id (0.0.x@s.n). */
 export function hashscanTransactionUrl(network: Network, transactionId: string): string {
   return `https://hashscan.io/${network}/transaction/${encodeURIComponent(transactionId)}`;

@@ -41,6 +41,7 @@ with each change: one row per file or part.
 | web/src/landing.ts, web/src/dom.ts, web/src/routes.ts + test/routes.test.ts, web/src/main.ts, web/src/style.css, web/src/format.ts (landing) | Wrote the landing (hero, how it works, why it matters, live proof from the real topic, footer), the routes and the responsive styles; checked at 375, 768 and 1280 px against the live topic | Set the structure and the rule to claim only what is on main; reviewed the copy and screenshots |
 | web/src/main.ts, web/src/format.ts, web/src/fixtures.ts, web/src/style.css + test/format.test.ts (receipt states) | Wrote the outcome explanations, the swap transaction line, the SCRIPTED badge and the demo receipts for MALFORMED, ENGINE_ERROR and EXPIRED | Asked for each state and the scripted label; reviewed screenshots |
 | web/src/format.ts, web/src/fixtures.ts + test/format.test.ts (HOLD) | Added the HOLD explanation and switched the demo hold receipt to HOLD; checked the live topic passes Verify with it | Asked for HOLD to read as neutral, apart from DENY |
+| web/src/verify.ts, web/src/main.ts, web/src/config.ts, web/src/fixtures.ts + test/verify.test.ts, test/mirror.test.ts (approval and execution) | Wrote the approval check (verifyApproval plus "wait is an earlier WAIT on this topic"), the approval <-> WAIT links, the schedule and execution display, and the tests | Confirmed the final receipt schema with the agent side; reviewed screenshots |
 
 ## Origin of the receipt format
 
