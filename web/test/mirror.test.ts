@@ -6,7 +6,7 @@ import {
   type FetchLike,
   type MirrorMessage,
 } from "../src/mirror.js";
-import { hashscanTransactionUrl, readConfig } from "../src/config.js";
+import { hashscanMessageUrl, hashscanTransactionUrl, readConfig } from "../src/config.js";
 
 const b64 = (s: string) => bytesToBase64(new TextEncoder().encode(s));
 
@@ -155,7 +155,24 @@ describe("readConfig", () => {
     expect(() => readConfig({ VITE_AMBER_TOPIC_ID: "42" })).toThrow(/0\.0\.12345/);
   });
 
-  it("builds HashScan links", () => {
+  it("builds HashScan message links from the first chunk's consensus timestamp", () => {
+    expect(hashscanMessageUrl("testnet", "1796329691.309030274")).toBe(
+      "https://hashscan.io/testnet/transaction/1796329691.309030274",
+    );
+    expect(hashscanMessageUrl("mainnet", "1700000000.5")).toBe("https://hashscan.io/mainnet/transaction/1700000000.5");
+    expect(() => hashscanMessageUrl("testnet", "../evil")).toThrow(/consensus timestamp/);
+  });
+
+  it("links a chunked message by its first chunk", () => {
+    const parts = chunked(7, new TextEncoder().encode(receiptLike(7)), 60, "1700000000.000000007");
+    const [entry] = assembleMessages([...parts].reverse()).entries;
+    expect(entry!.sequence).toBe(7);
+    expect(hashscanMessageUrl("testnet", entry!.consensusTimestamp)).toBe(
+      `https://hashscan.io/testnet/transaction/${parts[0]!.consensus_timestamp}`,
+    );
+  });
+
+  it("builds HashScan transaction links", () => {
     expect(hashscanTransactionUrl("testnet", "0.0.5@1.2")).toBe("https://hashscan.io/testnet/transaction/0.0.5%401.2");
   });
 });

@@ -5,6 +5,7 @@
 import "./style.css";
 import { contentHash, type DecisionReceipt } from "../../agent/src/receipt/receipt.js";
 import {
+  hashscanMessageUrl,
   hashscanTopicUrl,
   hashscanTransactionUrl,
   type Network,
@@ -197,7 +198,6 @@ function listView(): HTMLElement {
   const rows = [...s.entries].reverse().map((e) => {
     const r = e.receipt;
     const check = s.report?.checks.get(e.sequence);
-    const tx = e.transactionId ?? e.consensusTimestamp;
     const open = `#/r/${e.sequence}`;
     return h(
       "tr",
@@ -212,7 +212,7 @@ function listView(): HTMLElement {
       ),
       h("td", { class: "reason" }, r ? (r.record.decision.reason ?? "-") : (e.error ?? "")),
       statusCell(check),
-      h("td", {}, s.demo ? h("span", { class: "muted" }, "demo") : ext(hashscanTransactionUrl(s.network, tx), "HashScan")),
+      h("td", {}, s.demo ? h("span", { class: "muted" }, "demo") : ext(hashscanMessageUrl(s.network, e.consensusTimestamp), "HashScan")),
     );
   });
 
@@ -412,7 +412,7 @@ function detailView(seq: number): HTMLElement {
           ["Consensus time", e.consensusTimestamp],
           ["Payer", e.payer],
           ["Chunks", String(e.chunks)],
-          ["Proof", s.demo ? "demo data, not on HCS" : ext(hashscanTransactionUrl(s.network, e.transactionId ?? e.consensusTimestamp), "View on HashScan")],
+          ["Proof", s.demo ? "demo data, not on HCS" : ext(hashscanMessageUrl(s.network, e.consensusTimestamp), "View on HashScan")],
         ]),
       ),
     ),

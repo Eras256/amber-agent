@@ -28,6 +28,8 @@ with each change: one row per file or part.
 | agent/src/hcs/receipts-topic.ts | Wrote the code | Decided: submit key = agent key, no admin key (log cannot be rewritten) |
 | agent/src/cli/* (create-topic, selftest-receipt) | Wrote the scripts, ran them on testnet and checked the result on the mirror node | Approved running them on testnet |
 | web/src/fixtures.ts, web/src/format.ts, web/src/main.ts (infoPurchase) | Aligned the demo infoPurchase with the agent's shape and formatted its cost | Gave the agent's infoPurchase shape; reviewed |
+| web/src/config.ts, web/src/main.ts, web/test/mirror.test.ts (HashScan message links) | Wrote the link helper and test; found that HashScan has no /topic/{id}/message/{seq} page and linked the first chunk's transaction instead | Asked for per-message links; checked them against the live topic |
+| vercel.json | Wrote it and checked the root build locally | Chose Vercel, deployed from the CLI |
 
 ## Origin of the receipt format
 
