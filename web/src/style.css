@@ -166,3 +166,14 @@ details.raw pre, pre { background: #1d1a16; color: #f3ede4; padding: 14px; borde
   ul.checks li { grid-template-columns: 46px 1fr; }
   ul.checks .detail { grid-column: 2; }
 }
+
+/* ---------- receipt states ---------- */
+.tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; padding: 2px 7px; border-radius: 999px; color: #5b4a8a; background: #efeafb; border: 1px solid #d9cff3; cursor: help; }
+td.outcome { white-space: nowrap; }
+td.outcome .tag { margin-left: 6px; }
+.badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.outcome-note { display: inline-block; margin: 6px 0 4px; padding: 8px 12px; border-radius: 8px; font-size: 15px; font-weight: 500; }
+.outcome-note.tone-neutral { color: #4a4239; }
+.exec { display: block; }
+.exec.small { margin-top: 4px; font-size: 13px; color: var(--muted); }
+.exec.big { margin: 6px 0; font-size: 15px; }
