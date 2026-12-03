@@ -42,6 +42,7 @@ with each change: one row per file or part.
 | web/src/main.ts, web/src/format.ts, web/src/fixtures.ts, web/src/style.css + test/format.test.ts (receipt states) | Wrote the outcome explanations, the swap transaction line, the SCRIPTED badge and the demo receipts for MALFORMED, ENGINE_ERROR and EXPIRED | Asked for each state and the scripted label; reviewed screenshots |
 | web/src/format.ts, web/src/fixtures.ts + test/format.test.ts (HOLD) | Added the HOLD explanation and switched the demo hold receipt to HOLD; checked the live topic passes Verify with it | Asked for HOLD to read as neutral, apart from DENY |
 | web/src/verify.ts, web/src/main.ts, web/src/config.ts, web/src/fixtures.ts + test/verify.test.ts, test/mirror.test.ts (approval and execution) | Wrote the approval check (verifyApproval plus "wait is an earlier WAIT on this topic"), the approval <-> WAIT links, the schedule and execution display, and the tests | Confirmed the final receipt schema with the agent side; reviewed screenshots |
+| web/src/verify.ts, web/src/main.ts, web/src/fixtures.ts, web/src/style.css + test/verify.test.ts (WAIT approval on the page) | Moved the page to verifyApproval(record, waitDoc), made a rejected approval on a DENY a recorded reason instead of a failure, added the WAIT follow-up states and the demo flows (approved and executed, rejected, expired), and rewrote the approval tests | Asked for the new receipts to show and for the page to keep passing on #22; reviewed screenshots on demo and live data |
 
 ## Origin of the receipt format
 
