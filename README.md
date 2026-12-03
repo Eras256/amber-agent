@@ -13,6 +13,9 @@ what it chose, and which rule stopped it.
 > Status: work in progress, built during ETHGlobal Agentic Markets (Dec 3-6, 2026).
 > Planning documents were drafted before the start; all code was written during the event.
 
+Receipts topic on Hedera testnet: [0.0.11718389](https://hashscan.io/testnet/topic/0.0.11718389)
+(submit key = the agent key; no admin key, so the log cannot be edited or deleted).
+
 Sections still to come: Setup, Architecture, How the agent decides.
 AI usage is documented in [AI_USAGE.md](./AI_USAGE.md).
 

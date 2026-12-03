@@ -19,6 +19,9 @@ with each change: one row per file or part.
 | agent/ workspace setup, agent/src/config.ts + test | Wrote the code and tests | Chose the stack; decided that the model is set by config and mainnet is off by default |
 | agent/src/receipt/canonical.ts + test | Wrote the code and tests | Reviewed |
 | agent/src/receipt/receipt.ts + test | Wrote the code and tests from the receipt spec below and the team's extensions | Chose the receipt fields and extensions (prev, policyHash, forecast, proposal, infoPurchase, approval) |
+| agent/src/hedera/client.ts + test | Wrote the code and tests | Generated the testnet key and funded it from the faucet |
+| agent/src/hcs/receipts-topic.ts | Wrote the code | Decided: submit key = agent key, no admin key (log cannot be rewritten) |
+| agent/src/cli/* (create-topic, selftest-receipt) | Wrote the scripts, ran them on testnet and checked the result on the mirror node | Approved running them on testnet |
 
 ## Origin of the receipt format
 
