@@ -1,0 +1,162 @@
+import { createHash } from "node:crypto";
+import { verifyMessage } from "ethers";
+import { canonical } from "./canonical.js";
+
+/**
+ * Amber decision receipt.
+ *
+ * Same document shape as the public nirium-decision-v1 spec
+ * (github.com/nirium-protocol/nirium-solana, docs/decision-receipt-v1.md),
+ * extended with: decision.policyHash, decision.forecast, decision.proposal,
+ * decision.infoPurchase, record.prev (hash chain) and record.approval.
+ * Extensions live inside `record`, so they are covered by the hash.
+ */
+export const RECEIPT_VERSION = "amber-decision-v1";
+export const STATEMENT_PREFIX = "amber-audit-v1:";
+export const SIGNATURE_ALG = "eip191-secp256k1";
+
+export type Outcome =
+  | "ALLOWED"
+  | "SIGNED"
+  | "WAIT"
+  | "DENY"
+  | "EXPIRED"
+  | "MALFORMED"
+  | "ENGINE_ERROR";
+
+export const OUTCOMES: readonly Outcome[] = [
+  "ALLOWED",
+  "SIGNED",
+  "WAIT",
+  "DENY",
+  "EXPIRED",
+  "MALFORMED",
+  "ENGINE_ERROR",
+];
+
+/** What the policy decoded from the transaction it was asked about. */
+export type Intent = {
+  amount: string; // atomic units, decimal string
+  asset: string;
+  contextHash: string;
+  decimals: number;
+  from: string; // EVM address of the signer
+  method: string;
+  network: string; // CAIP-2, e.g. eip155:296
+  nonce: string;
+  payloadHash: string;
+  resource: string;
+  to: string;
+};
+
+export type DecisionRecord = {
+  decision: {
+    outcome: Outcome;
+    policyVersion?: string;
+    reason?: string;
+    policyHash?: string;
+    forecast?: Record<string, unknown>;
+    proposal?: Record<string, unknown>;
+    infoPurchase?: Record<string, unknown>;
+  };
+  intent: Intent;
+  labels?: string[];
+  purpose?: { note?: string; ref?: string };
+  /** content_sha256 of the previous receipt in this agent's chain. */
+  prev?: string;
+  /** Present only on the receipt that follows an approved WAIT. */
+  approval?: { by: string; at: string; signature: string };
+};
+
+export type DecisionReceipt = {
+  version: typeof RECEIPT_VERSION;
+  content_sha256: string;
+  record: DecisionRecord;
+  agent: { alg: typeof SIGNATURE_ALG; key: string; signature: string; statement: string };
+  network: string;
+};
+
+export type MessageSigner = {
+  address: string;
+  signMessage(message: string): Promise<string>;
+};
+
+export function sha256Hex(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+export function contentHash(record: DecisionRecord): string {
+  return sha256Hex(canonical(record));
+}
+
+/** sha256 of the canonical policy config, so a receipt proves which limits were active. */
+export function policyHash(policyConfig: unknown): string {
+  return sha256Hex(canonical(policyConfig));
+}
+
+export async function buildReceipt(
+  record: DecisionRecord,
+  signer: MessageSigner,
+): Promise<DecisionReceipt> {
+  if (!OUTCOMES.includes(record.decision.outcome)) {
+    throw new Error(`unknown outcome: ${record.decision.outcome}`);
+  }
+  if (record.intent.from.toLowerCase() !== signer.address.toLowerCase()) {
+    throw new Error("the signer must be the payer: intent.from does not match the signer address");
+  }
+  const content_sha256 = contentHash(record);
+  const statement = STATEMENT_PREFIX + content_sha256;
+  const signature = await signer.signMessage(statement);
+  return {
+    version: RECEIPT_VERSION,
+    content_sha256,
+    record,
+    agent: { alg: SIGNATURE_ALG, key: signer.address, signature, statement },
+    network: record.intent.network,
+  };
+}
+
+export type Verification = { ok: boolean; problems: string[] };
+
+/** Checks everything a third party can check from the document alone. */
+export function verifyReceipt(doc: DecisionReceipt): Verification {
+  const problems: string[] = [];
+  if (doc.version !== RECEIPT_VERSION) problems.push(`unexpected version ${doc.version}`);
+  if (!/^eip155:\d+$/.test(doc.network)) problems.push(`network is not eip155:* (${doc.network})`);
+  if (doc.record.intent.network !== doc.network) problems.push("record.intent.network != network");
+  if (!OUTCOMES.includes(doc.record.decision.outcome)) problems.push("unknown outcome");
+
+  const expected = contentHash(doc.record);
+  if (doc.content_sha256 !== expected) problems.push("content_sha256 does not match the record");
+  if (doc.agent.statement !== STATEMENT_PREFIX + doc.content_sha256) {
+    problems.push("statement does not match content_sha256");
+  }
+  if (doc.agent.alg !== SIGNATURE_ALG) problems.push(`unexpected alg ${doc.agent.alg}`);
+
+  let recovered = "";
+  try {
+    recovered = verifyMessage(doc.agent.statement, doc.agent.signature);
+  } catch {
+    problems.push("signature cannot be parsed");
+  }
+  if (recovered && recovered.toLowerCase() !== doc.agent.key.toLowerCase()) {
+    problems.push("signature was not made by agent.key");
+  }
+  if (doc.agent.key.toLowerCase() !== doc.record.intent.from.toLowerCase()) {
+    problems.push("agent.key != record.intent.from");
+  }
+  return { ok: problems.length === 0, problems };
+}
+
+/** Checks that each receipt points at the one before it (detects edits, deletions, insertions). */
+export function verifyChain(docs: DecisionReceipt[]): Verification {
+  const problems: string[] = [];
+  docs.forEach((doc, i) => {
+    if (i === 0) return;
+    const before = docs[i - 1]!;
+    if (doc.record.prev !== before.content_sha256) {
+      problems.push(`receipt ${i} does not point at receipt ${i - 1}`);
+    }
+  });
+  return { ok: problems.length === 0, problems };
+}
