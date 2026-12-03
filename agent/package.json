@@ -7,14 +7,18 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "topic:create": "tsx src/cli/create-topic.ts",
+    "receipt:selftest": "tsx src/cli/selftest-receipt.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@hiero-ledger/sdk": "^2.91.0",
     "ethers": "^6.17.0",
     "zod": "^4.6.7"
   }
