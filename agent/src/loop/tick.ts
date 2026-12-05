@@ -2,6 +2,7 @@ import { assessInfoValue, DEFAULT_FORECAST, forecast, type Forecast, type InfoNe
 import { evaluate, type PolicyConfig, type SwapAction, type Verdict, type X402Action } from "../policy/policy.js";
 import type { BuyResult } from "../x402/buy.js";
 import { cleanQuote } from "../x402/quote.js";
+import type { ScheduleStatus } from "../exec/schedule.js";
 import type { Proposal, Proposer, ProposalResult } from "../proposer/proposer.js";
 import { canonical } from "../receipt/canonical.js";
 import {
@@ -41,12 +42,19 @@ export type TickDeps = {
   priceSource: string;
   publish: (doc: DecisionReceipt) => Promise<{ sequenceNumber: number; consensusTimestamp: string }>;
   now: () => number;
+  /** Vault mode: reads a scheduled swap's state from the mirror node. */
+  scheduleStatus?: (scheduleId: string) => Promise<ScheduleStatus>;
 };
 
 export type Planned = { payloadHash: string; plan: unknown };
 export type Executor = {
-  plan(action: SwapAction): Promise<Planned>;
+  plan(action: SwapAction, opts?: { expiresAtMs?: number }): Promise<Planned>;
   execute(p: Planned): Promise<{ transactionId: string; consensusTimestamp: string; feeTinybar: string; status: string }>;
+  /**
+   * Vault mode: schedule the planned swap (signed by the agent only). The
+   * network runs it only after the human approver signs it with ScheduleSign.
+   */
+  schedule?(p: Planned, expiresAtMs: number): Promise<{ scheduleId: string; transactionId: string; feeTinybar: string }>;
 };
 
 export type TickResult =
@@ -143,6 +151,7 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
   let proposal: Proposal | null = null;
   let verdict: Verdict | null = null;
   let planned: Planned | null = null;
+  let scheduled: { planned: Planned; scheduleId: string; expiresAtMs: number } | null = null;
 
   if (!result.ok) {
     outcome = "MALFORMED";
@@ -176,11 +185,28 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
         reason = `could not build the allowed swap: ${(e as Error).message}`;
       }
     }
+    // WAIT in vault mode: build and schedule the exact swap now. The network
+    // will not run it until the human approver signs it.
+    if (outcome === "WAIT" && deps.executor?.schedule) {
+      const expiresAtMs = now + deps.policy.waitExpiresMs;
+      try {
+        const p = await deps.executor.plan(action, { expiresAtMs });
+        const s = await deps.executor.schedule(p, expiresAtMs);
+        scheduled = { planned: p, scheduleId: s.scheduleId, expiresAtMs };
+      } catch (e) {
+        outcome = "ENGINE_ERROR";
+        reason = `could not schedule the swap for approval: ${(e as Error).message}`;
+      }
+    }
   }
 
   state.nonce += 1;
   const record = buildRecord({ state, deps, f, infoNeed, infoPurchase, result, proposal, outcome, reason, hash, now });
   if (outcome === "WAIT") record.decision.approvers = [...deps.policy.allowApprovers];
+  if (scheduled) {
+    record.intent.payloadHash = scheduled.planned.payloadHash;
+    record.execution = { scheduleId: scheduled.scheduleId };
+  }
   const r = await publishAndMaybeExecute(record, planned, state, deps, now);
   if (outcome === "WAIT" && proposal?.action === "swap") {
     state.pending.push({
@@ -188,7 +214,8 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
       waitDoc: r.receipt,
       action: { kind: "swap", tokenOut: proposal.tokenOut ?? "", payTo: deps.router, amountTinybar: proposal.amountTinybar },
       createdAtMs: now,
-      expiresAtMs: now + deps.policy.waitExpiresMs,
+      expiresAtMs: scheduled ? scheduled.expiresAtMs : now + deps.policy.waitExpiresMs,
+      ...(scheduled ? { scheduleId: scheduled.scheduleId } : {}),
     });
   }
   return r;
