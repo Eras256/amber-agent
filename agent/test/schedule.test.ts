@@ -138,15 +138,32 @@ describe("vault mode: the network enforces the approval", () => {
     const [r] = await processPending(s.state, s.deps, s.dir);
     expect(r).toMatchObject({ outcome: "EXPIRED" });
     expect(r!.reason).toMatch(/never ran the swap/);
-    expect(s.state.spentTinybar).toBe("0");
+    expect(s.state.spentTinybar).toBe("100"); // the ScheduleCreate fee was still paid
   });
 
-  it("a schedule that ran but failed on-chain is ENGINE_ERROR and spends nothing in the run cap", async () => {
+  it("counts the ScheduleCreate fee in the run spend as soon as the WAIT is scheduled", async () => {
+    const s = setup();
+    await warmToWait(s);
+    expect(s.state.spentTinybar).toBe("100");
+  });
+
+  it("a schedule that ran but failed on-chain is ENGINE_ERROR and counts its fee, not the amount", async () => {
     const s = setup();
     await warmToWait(s);
     s.setStatus({ state: "executed", transactionId: "0.0.1-4-4", consensusTimestamp: "4.4", result: "CONTRACT_REVERT_EXECUTED", feeTinybar: "9" });
     const [r] = await processPending(s.state, s.deps, s.dir);
     expect(r).toMatchObject({ outcome: "ENGINE_ERROR" });
-    expect(s.state.spentTinybar).toBe("0");
+    expect(s.state.spentTinybar).toBe("109");
+    expect(s.state.lastSwapAtMs).toBeNull();
+  });
+
+  it("the fees push the run toward its cap, so the policy stops new swaps before the budget is gone", async () => {
+    const s = setup();
+    s.deps.policy = { ...s.deps.policy, totalSpendCapTinybar: usdToTinybar(0.06, RATE) };
+    // first WAIT: 0.05 USD swap fits; its schedule fee (100 tinybar) is counted
+    await warmToWait(s);
+    s.state.spentTinybar = (BigInt(s.state.spentTinybar) + BigInt(usdToTinybar(0.02, RATE))).toString();
+    const next = await tick(s.state, s.deps);
+    expect(next).toMatchObject({ outcome: "DENY", reason: expect.stringMatching(/^totalSpendCap/) });
   });
 });

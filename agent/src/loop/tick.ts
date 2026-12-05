@@ -192,6 +192,8 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
       try {
         const p = await deps.executor.plan(action, { expiresAtMs });
         const s = await deps.executor.schedule(p, expiresAtMs);
+        // The ScheduleCreate fee is real spend whatever happens next (approved, failed or expired).
+        state.spentTinybar = (BigInt(state.spentTinybar) + BigInt(s.feeTinybar)).toString();
         scheduled = { planned: p, scheduleId: s.scheduleId, expiresAtMs };
       } catch (e) {
         outcome = "ENGINE_ERROR";
