@@ -122,10 +122,10 @@ async function settleScheduled(
     note = "; no signed approver statement was provided";
   }
   const ok = s.result === "SUCCESS";
-  if (ok) {
-    state.spentTinybar = (BigInt(state.spentTinybar) + BigInt(record.intent.amount) + BigInt(s.feeTinybar)).toString();
-    state.lastSwapAtMs = now;
-  }
+  // The run's fee is paid even when the scheduled call fails; the amount only moves on success.
+  const spent = BigInt(s.feeTinybar) + (ok ? BigInt(record.intent.amount) : 0n);
+  state.spentTinybar = (BigInt(state.spentTinybar) + spent).toString();
+  if (ok) state.lastSwapAtMs = now;
   record.decision = {
     ...record.decision,
     outcome: ok ? "SIGNED" : "ENGINE_ERROR",

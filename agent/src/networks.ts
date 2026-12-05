@@ -35,6 +35,17 @@ export const NETWORK_IDS: Record<"testnet" | "mainnet", NetworkIds> = {
   },
 };
 
+/**
+ * Mainnet runs only in vault mode: every mainnet swap must be enforced by the
+ * network (2-of-2 vault + ScheduleSign), never by an off-chain approval. A dry
+ * run is the only exception, since it signs, submits and publishes nothing.
+ */
+export function assertMainnetVault(network: "testnet" | "mainnet", vaultId: string | null, dryRun: boolean): void {
+  if (network === "mainnet" && !vaultId && !dryRun) {
+    throw new Error("mainnet runs only in vault mode: set AMBER_VAULT_ID (setup:vault -- <HBAR> --mainnet), or use --dry-run");
+  }
+}
+
 /** Hard ceiling on the mainnet run cap: the team's whole mainnet budget is 3 USD. */
 export const MAINNET_RUN_CAP_CEILING_USD = 3;
 
