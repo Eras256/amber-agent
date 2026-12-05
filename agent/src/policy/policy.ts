@@ -81,11 +81,13 @@ export type PolicyIds = {
   x402FeePayers: string[];
   approvers?: string[];
   dataSellers?: string[];
+  /** Total spend per run (amount plus fees of confirmed swaps). Default 1 USD. */
+  runCapUsd?: number;
 };
 
 /**
  * Builds the policy from USD limits. Mainnet: every swap waits for a human
- * (approvalAbove = 0) and the run stops spending at 1 USD.
+ * (approvalAbove = 0); the run cap comes from the caller (default 1 USD).
  */
 export function buildPolicy(network: "testnet" | "mainnet", usdPerHbar: number, ids: PolicyIds): PolicyConfig {
   const t = (usd: number) => usdToTinybar(usd, usdPerHbar);
@@ -100,7 +102,7 @@ export function buildPolicy(network: "testnet" | "mainnet", usdPerHbar: number, 
     allowApprovers: (ids.approvers ?? []).map((a) => a.toLowerCase()),
     approvalAboveTinybar: network === "mainnet" ? "0" : t(0.1),
     maxAmountTinybar: t(0.25),
-    totalSpendCapTinybar: t(1.0),
+    totalSpendCapTinybar: t(ids.runCapUsd ?? 1.0),
     x402PerCallCapTinybar: t(0.01),
     x402TotalCapTinybar: t(0.2),
     minSecondsBetweenSwaps: network === "mainnet" ? 600 : 120,

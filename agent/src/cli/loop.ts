@@ -1,8 +1,13 @@
-// Runs the decision loop on testnet and publishes a receipt for every decision.
-// Usage: npm run -w @amber/agent loop -- [--ticks N] [--interval S] [--no-execute]
-// ALLOWED swaps are built, signed and submitted on testnet (SIGNED receipt follows).
-// Without Claude credentials, run it with AGENT_LLM_PROVIDER=scripted: the
-// scripted proposer replays DEMO_SCRIPT and every receipt is labeled "scripted".
+// Runs the decision loop and publishes a receipt for every decision.
+// Usage: npm run -w @amber/agent loop -- [--mainnet] [--dry-run] [--ticks N] [--interval S]
+//                                        [--no-execute] [--only-pending]
+// - Testnet by default. --mainnet also needs AGENT_ALLOW_MAINNET=true and the
+//   default model provider; every mainnet swap WAITs for a human approval.
+// - --dry-run builds and prints the receipts and the exact swap, but never
+//   signs or submits a transaction, never publishes, never buys data and never
+//   saves state. Use it to rehearse a mainnet run.
+// - Without Claude credentials, AGENT_LLM_PROVIDER=scripted replays a demo
+//   script (testnet, or a mainnet dry run) and labels every receipt "scripted".
 import { loadSecrets } from "./env.js";
 import { loadConfig } from "../config.js";
 import { caip2, hashscan, makeClient, mirrorBase, operatorFromEnv } from "../hedera/client.js";
@@ -16,43 +21,38 @@ import { loadState, saveState, stateFile } from "../loop/state.js";
 import { fetchHbarUsd, PRICE_SOURCE } from "../market/price.js";
 import { buildPolicy } from "../policy/policy.js";
 import { makeProposer } from "../proposer/proposer.js";
+import { mainnetRunCapUsd, NETWORK_IDS } from "../networks.js";
 
-/** Testnet ids (SaucerSwap docs: V1 RouterV3 and SAUCE; Blocky402 testnet fee payer). */
-const TESTNET_IDS = {
-  router: "0.0.19264",
-  swapOut: ["0.0.1183558"],
-  x402FeePayers: ["0.0.7162784"],
-  // oracle7.lien.eth, a third-party seller found in Blocky402's bazaar (payTo from its 402 and its root page)
-  dataSellers: ["0.0.11716440"],
-};
-const DATA_URL = "https://oracle7-production.up.railway.app/quote/HBAR-USD";
-const TESTNET_WHBAR = "0.0.15058"; // SaucerSwap docs: WHBAR token (testnet)
 const SWAP_GAS = 250_000; // a testnet swap used 143,879 gas
 const SLIPPAGE_BPS = 200;
-
-/** Demo script: one proposal per tick, cycling (amounts are USD at the run's fixed rate). */
-function demoScript(usdPerHbar: number): unknown[] {
-  const tb = (usd: number) => String(Math.floor((usd / usdPerHbar) * 1e8));
-  return [
-    { action: "swap", tokenOut: "0.0.1183558", amountTinybar: tb(0.05), rationale: "Small test swap within limits." },
-    { action: "swap", tokenOut: "0.0.1183558", amountTinybar: tb(0.15), rationale: "Larger swap: above the approval threshold." },
-    { action: "swap", tokenOut: "0.0.666666", amountTinybar: tb(0.05), rationale: "Swap into a token outside the allowlist." },
-    { action: "hold", tokenOut: null, amountTinybar: "0", rationale: "Signal too weak to act." },
-    { action: "swap", tokenOut: "0.0.1183558", amountTinybar: "a lot", rationale: "Malformed amount on purpose." },
-  ];
-}
 
 function arg(name: string, fallback: number): number {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? Number(process.argv[i + 1]) : fallback;
 }
+const flag = (name: string) => process.argv.includes(`--${name}`);
 
-const network = "testnet";
+const network = flag("mainnet") ? "mainnet" : "testnet";
+const dryRun = flag("dry-run");
+const ids = NETWORK_IDS[network];
+
+/** Demo script: one proposal per tick, cycling (amounts are USD at the run's fixed rate). */
+function demoScript(usdPerHbar: number): unknown[] {
+  const tb = (usd: number) => String(Math.floor((usd / usdPerHbar) * 1e8));
+  const token = ids.swapOut[0]!;
+  return [
+    { action: "swap", tokenOut: token, amountTinybar: tb(0.05), rationale: "Small test swap within limits." },
+    { action: "swap", tokenOut: token, amountTinybar: tb(0.15), rationale: "Larger swap: above the approval threshold." },
+    { action: "swap", tokenOut: "0.0.666666", amountTinybar: tb(0.05), rationale: "Swap into a token outside the allowlist." },
+    { action: "hold", tokenOut: null, amountTinybar: "0", rationale: "Signal too weak to act." },
+    { action: "swap", tokenOut: token, amountTinybar: "a lot", rationale: "Malformed amount on purpose." },
+  ];
+}
+
 loadSecrets(network);
-const cfg = loadConfig({ ...process.env, AGENT_NETWORK: network });
-if (cfg.network !== "testnet") throw new Error("this command runs on testnet only");
+const cfg = loadConfig({ ...process.env, AGENT_NETWORK: network }, { dryRun });
 const topicId = process.env.AMBER_TOPIC_ID;
-if (!topicId) throw new Error("AMBER_TOPIC_ID is not set");
+if (!topicId && !dryRun) throw new Error("AMBER_TOPIC_ID is not set");
 const operator = operatorFromEnv();
 const client = makeClient(network, operator);
 
@@ -66,18 +66,22 @@ const approvers = (process.env.AMBER_APPROVERS ?? "")
 if (approvers.includes(operator.evmAddress.toLowerCase())) {
   throw new Error("AMBER_APPROVERS must not contain the agent's own address");
 }
-const policy = buildPolicy(network, usdPerHbar, { ...TESTNET_IDS, approvers });
+if (network === "mainnet" && approvers.length === 0) {
+  throw new Error("mainnet needs AMBER_APPROVERS: every mainnet swap waits for a human approval");
+}
+const runCapUsd = network === "mainnet" ? mainnetRunCapUsd(process.env.AMBER_MAINNET_RUN_CAP_USD) : 1;
+const policy = buildPolicy(network, usdPerHbar, { ...ids, approvers, runCapUsd });
 const scripted = cfg.llm.provider === "scripted";
 const proposer = makeProposer(cfg.llm, scripted ? demoScript(usdPerHbar) : undefined);
-const labels = [network, scripted ? "scripted" : `model:${cfg.llm.model}`];
+const labels = [network, scripted ? "scripted" : `model:${cfg.llm.model}`, ...(dryRun ? ["dry-run"] : [])];
 
 // Builds exactly the swap the policy allowed (quote -> min out with slippage), then submits it.
 const executor: Executor = {
   async plan(action) {
-    const out = await quoteOut(mirrorBase(network), action.payTo, TESTNET_WHBAR, action.tokenOut, action.amountTinybar);
+    const out = await quoteOut(mirrorBase(network), action.payTo, ids.whbar, action.tokenOut, action.amountTinybar);
     const plan: SwapPlan = {
       routerId: action.payTo,
-      whbarId: TESTNET_WHBAR,
+      whbarId: ids.whbar,
       tokenOut: action.tokenOut,
       amountTinybar: action.amountTinybar,
       minOut: applySlippage(out, SLIPPAGE_BPS).toString(),
@@ -88,37 +92,53 @@ const executor: Executor = {
     return { payloadHash: swapPayloadHash(plan), plan };
   },
   async execute(p) {
+    if (dryRun) {
+      console.log("   [dry-run] would submit:", JSON.stringify(p.plan));
+      return { transactionId: "dry-run", consensusTimestamp: "dry-run", feeTinybar: "0", status: "DRY_RUN (not submitted)" };
+    }
     return executeSwap(client, operator.key, p.plan as SwapPlan);
   },
 };
-const execute = !process.argv.includes("--no-execute");
+const execute = !flag("no-execute");
+// x402 data purchases: testnet only, unless explicitly enabled for mainnet (and never in a dry run).
+const buyEnabled = !dryRun && ids.dataUrl !== null && (network === "testnet" || process.env.AMBER_MAINNET_X402 === "true");
 
 const file = stateFile(network);
 const state = loadState(file, network);
-const last = await lastReceipt(mirrorBase(network), topicId, operator.evmAddress);
-if (last && state.prev !== last.receipt.content_sha256) {
-  console.log(`resuming chain from topic seq ${last.sequence} (state had ${state.prev ?? "none"})`);
-  state.prev = last.receipt.content_sha256;
+if (topicId) {
+  const last = await lastReceipt(mirrorBase(network), topicId, operator.evmAddress);
+  if (last && state.prev !== last.receipt.content_sha256) {
+    console.log(`resuming chain from topic seq ${last.sequence} (state had ${state.prev ?? "none"})`);
+    state.prev = last.receipt.content_sha256;
+  }
+  // A pending WAIT that already has a follow-up receipt on the topic was settled
+  // by an earlier run (even if the state file did not record it): drop it.
+  // settledWaits reads the newest 100 messages; fine while a WAIT lives at most 30 min.
+  const settled = await settledWaits(mirrorBase(network), topicId, operator.evmAddress);
+  const before = state.pending.length;
+  state.pending = state.pending.filter((p) => !settled.has(p.waitHash));
+  if (state.pending.length !== before) {
+    console.log(`dropped ${before - state.pending.length} pending WAIT(s) already settled on the topic`);
+  }
 }
-// A pending WAIT that already has a follow-up receipt on the topic was settled
-// by an earlier run (even if the state file did not record it): drop it.
-const settled = await settledWaits(mirrorBase(network), topicId, operator.evmAddress);
-const before = state.pending.length;
-state.pending = state.pending.filter((p) => !settled.has(p.waitHash));
-if (state.pending.length !== before) {
-  console.log(`dropped ${before - state.pending.length} pending WAIT(s) already settled on the topic`);
-}
-saveState(file, state);
+const persist = () => {
+  if (!dryRun) saveState(file, state);
+};
+persist();
 
 const ticks = arg("ticks", 1);
 const intervalS = arg("interval", cfg.loopIntervalSeconds);
-console.log(`run: rate ${usdPerHbar} USD/HBAR, proposer ${proposer.name}, ${ticks} tick(s) every ${intervalS}s, state ${file}`);
+console.log(
+  `run: ${network}${dryRun ? " DRY RUN (nothing signed, submitted or published)" : ""}, rate ${usdPerHbar} USD/HBAR, ` +
+    `run cap ${runCapUsd} USD, proposer ${proposer.name}, x402 ${buyEnabled ? "on" : "off"}, ${ticks} tick(s) every ${intervalS}s`,
+);
 
+let dryCount = 0;
 const deps: TickDeps = {
   network,
   caip2: caip2(network),
   policy,
-  router: TESTNET_IDS.router,
+  router: ids.router,
   proposer,
   signer: operator.receiptSigner,
   labels,
@@ -130,23 +150,39 @@ const deps: TickDeps = {
   },
   priceSource: PRICE_SOURCE,
   ...(execute ? { executor } : {}),
-  buyData: (gate) =>
-    buyData(
-      DATA_URL,
-      {
-        accountId: operator.accountId.toString(),
-        privateKeyHex: process.env.HEDERA_OPERATOR_KEY!,
-        network: "hedera:testnet",
-        maxPerPaymentTinybar: policy.x402PerCallCapTinybar,
-      },
-      gate,
-    ),
-  publish: async (doc) => publishReceipt(client, topicId, doc, operator.key),
+  ...(buyEnabled
+    ? {
+        buyData: (gate: Parameters<NonNullable<TickDeps["buyData"]>>[0]) =>
+          buyData(
+            ids.dataUrl!,
+            {
+              accountId: operator.accountId.toString(),
+              privateKeyHex: process.env.HEDERA_OPERATOR_KEY!,
+              network: network === "mainnet" ? "hedera:mainnet" : "hedera:testnet",
+              maxPerPaymentTinybar: policy.x402PerCallCapTinybar,
+            },
+            gate,
+          ),
+      }
+    : {}),
+  publish: async (doc) => {
+    if (dryRun) {
+      dryCount += 1;
+      const d = doc.record.decision;
+      console.log(`   [dry-run] receipt ${d.outcome} hash ${doc.content_sha256} | ${d.reason ?? ""}`);
+      return { sequenceNumber: 0, consensusTimestamp: `dry-run-${dryCount}` };
+    }
+    return publishReceipt(client, topicId!, doc, operator.key);
+  },
   now: () => Date.now(),
 };
-const onlyPending = process.argv.includes("--only-pending");
+const onlyPending = flag("only-pending");
 const show = (tag: string, r: { outcome: string; sequenceNumber: number; consensusTimestamp: string; reason: string }) =>
-  console.log(`${tag} ${r.outcome} seq ${r.sequenceNumber} ${hashscan(network, `transaction/${r.consensusTimestamp}`)} | ${r.reason}`);
+  console.log(
+    dryRun
+      ? `${tag} ${r.outcome} (dry run, not published) | ${r.reason}`
+      : `${tag} ${r.outcome} seq ${r.sequenceNumber} ${hashscan(network, `transaction/${r.consensusTimestamp}`)} | ${r.reason}`,
+  );
 
 try {
   for (let k = 0; k < ticks; k++) {
@@ -158,7 +194,9 @@ try {
         const r = await tick(state, deps);
         if (r.status === "published") {
           show(`#${k + 1}`, r);
-          if (r.outcome === "WAIT") console.log(`   to approve: npm run -w @amber/agent approve -- ${r.receipt.content_sha256}`);
+          if (r.outcome === "WAIT" && !dryRun) {
+            console.log(`   to approve: npm run -w @amber/agent approve -- ${network === "mainnet" ? "--mainnet " : ""}${r.receipt.content_sha256}`);
+          }
         } else {
           console.log(`#${k + 1} ${r.status}`, r.status === "warming_up" ? `${r.samples}/${r.needed} samples` : r.error);
         }
@@ -168,7 +206,7 @@ try {
     } finally {
       // Always persist, including --only-pending runs: a skipped save once left an
       // approved WAIT pending and it was later published as EXPIRED (seq 35).
-      saveState(file, state);
+      persist();
     }
   }
 } finally {

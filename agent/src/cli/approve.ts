@@ -9,9 +9,10 @@ import { Wallet } from "ethers";
 import { approvalMessage, approvalsDir, writeApproval } from "../loop/approvals.js";
 import { loadState, stateFile } from "../loop/state.js";
 
-const network = "testnet";
+// --mainnet reads the mainnet state and the mainnet approver key (approver-mainnet.env).
+const network = process.argv.includes("--mainnet") ? "mainnet" : "testnet";
 const state = loadState(stateFile(network), network);
-const waitHash = process.argv[2];
+const waitHash = process.argv.slice(2).find((a) => !a.startsWith("--"));
 
 if (!waitHash) {
   if (state.pending.length === 0) console.log("no pending WAITs");

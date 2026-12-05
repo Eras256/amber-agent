@@ -35,7 +35,12 @@ export type AgentConfig = {
   loopIntervalSeconds: number;
 };
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
+/**
+ * opts.dryRun: nothing will be signed, submitted or published, so a
+ * non-default provider (e.g. the scripted proposer) may be used to rehearse
+ * a mainnet run. Mainnet still needs AGENT_ALLOW_MAINNET=true.
+ */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { dryRun?: boolean } = {}): AgentConfig {
   const parsed = schema.safeParse(env);
   if (!parsed.success) {
     const issues = parsed.error.issues
@@ -49,7 +54,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
       "AGENT_NETWORK=mainnet requires AGENT_ALLOW_MAINNET=true (mainnet is off by default)",
     );
   }
-  if (c.AGENT_NETWORK === "mainnet" && c.AGENT_LLM_PROVIDER !== DEFAULT_PROVIDER) {
+  if (c.AGENT_NETWORK === "mainnet" && c.AGENT_LLM_PROVIDER !== DEFAULT_PROVIDER && !opts.dryRun) {
     throw new Error(
       `provider "${c.AGENT_LLM_PROVIDER}" is testnet-only; mainnet runs only with "${DEFAULT_PROVIDER}"`,
     );
