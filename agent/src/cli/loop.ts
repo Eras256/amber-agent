@@ -22,6 +22,8 @@ import { fetchHbarUsd, PRICE_SOURCE } from "../market/price.js";
 import { buildPolicy } from "../policy/policy.js";
 import { makeProposer } from "../proposer/proposer.js";
 import { mainnetRunCapUsd, NETWORK_IDS } from "../networks.js";
+import { SCHEDULED_SWAP_GAS, scheduleStatus, scheduleSwap } from "../exec/schedule.js";
+import { solidityAddress } from "../exec/saucerswap.js";
 
 const SWAP_GAS = 250_000; // a testnet swap used 143,879 gas
 const SLIPPAGE_BPS = 200;
@@ -70,27 +72,43 @@ if (network === "mainnet" && approvers.length === 0) {
   throw new Error("mainnet needs AMBER_APPROVERS: every mainnet swap waits for a human approval");
 }
 const runCapUsd = network === "mainnet" ? mainnetRunCapUsd(process.env.AMBER_MAINNET_RUN_CAP_USD) : 1;
-const policy = buildPolicy(network, usdPerHbar, { ...ids, approvers, runCapUsd });
+// Vault mode: swap funds sit in a 2-of-2 vault (agent + human approver). The network runs
+// no swap from it without the approver's signature, so every swap WAITs and is scheduled.
+const vaultId = process.env.AMBER_VAULT_ID || null;
+const policy = buildPolicy(network, usdPerHbar, { ...ids, approvers, runCapUsd, everySwapWaits: vaultId !== null });
 const scripted = cfg.llm.provider === "scripted";
 const proposer = makeProposer(cfg.llm, scripted ? demoScript(usdPerHbar) : undefined);
 const labels = [network, scripted ? "scripted" : `model:${cfg.llm.model}`, ...(dryRun ? ["dry-run"] : [])];
 
 // Builds exactly the swap the policy allowed (quote -> min out with slippage), then submits it.
 const executor: Executor = {
-  async plan(action) {
+  async plan(action, opts) {
     const out = await quoteOut(mirrorBase(network), action.payTo, ids.whbar, action.tokenOut, action.amountTinybar);
+    // A scheduled swap must still be valid when the approver signs: deadline after the schedule expires.
+    const validUntilMs = opts?.expiresAtMs ?? Date.now() + policy.allowedTtlMs;
     const plan: SwapPlan = {
       routerId: action.payTo,
       whbarId: ids.whbar,
       tokenOut: action.tokenOut,
       amountTinybar: action.amountTinybar,
       minOut: applySlippage(out, SLIPPAGE_BPS).toString(),
-      recipient: operator.evmAddress,
-      deadline: Math.floor(Date.now() / 1000) + Math.floor(policy.allowedTtlMs / 1000) + 60,
-      gas: SWAP_GAS,
+      recipient: vaultId ? solidityAddress(vaultId) : operator.evmAddress,
+      deadline: Math.floor(validUntilMs / 1000) + 60,
+      gas: vaultId ? SCHEDULED_SWAP_GAS : SWAP_GAS,
     };
     return { payloadHash: swapPayloadHash(plan), plan };
   },
+  ...(vaultId
+    ? {
+        async schedule(p: Parameters<NonNullable<Executor["schedule"]>>[0], expiresAtMs: number) {
+          if (dryRun) {
+            console.log("   [dry-run] would schedule (payer vault", vaultId, "):", JSON.stringify(p.plan));
+            return { scheduleId: "dry-run", transactionId: "dry-run", feeTinybar: "0" };
+          }
+          return scheduleSwap(client, operator.key, p.plan as SwapPlan, vaultId, expiresAtMs, `amber WAIT ${p.payloadHash.slice(0, 16)}`);
+        },
+      }
+    : {}),
   async execute(p) {
     if (dryRun) {
       console.log("   [dry-run] would submit:", JSON.stringify(p.plan));
@@ -143,8 +161,9 @@ const deps: TickDeps = {
   signer: operator.receiptSigner,
   labels,
   getPrice: () => fetchHbarUsd(),
+  ...(vaultId ? { scheduleStatus: (id: string) => scheduleStatus(mirrorBase(network), id, Date.now()) } : {}),
   getBalanceTinybar: async () => {
-    const res = await fetch(`${mirrorBase(network)}/api/v1/accounts/${operator.accountId.toString()}`);
+    const res = await fetch(`${mirrorBase(network)}/api/v1/accounts/${vaultId ?? operator.accountId.toString()}`);
     const body = (await res.json()) as { balance?: { balance?: number } };
     return String(body.balance?.balance ?? 0);
   },
