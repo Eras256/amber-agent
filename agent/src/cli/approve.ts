@@ -9,7 +9,9 @@
 //   limit and executes on its next tick.
 // In both cases it also writes the signed statement amber-approve-v1:<wait>,
 // which the receipts carry.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { ASSOCIATE_VALID_SECONDS, cosignAndSubmit, inspectPrepared, type PreparedAssociate } from "../exec/vault-associate.js";
+import { preparedAssociateFile } from "./prepared-file.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { AccountId, Client, PrivateKey, ScheduleId, ScheduleSignTransaction } from "@hiero-ledger/sdk";
@@ -30,6 +32,31 @@ function loadApprover(): { wallet: Wallet; hederaKey: PrivateKey } {
 
 if (process.argv.includes("--pubkey")) {
   console.log(`AMBER_APPROVER_PUBKEY=${loadApprover().hederaKey.publicKey.toStringRaw()}`);
+  process.exit(0);
+}
+
+// --associate: co-sign the TokenAssociate the agent prepared for the vault (vault:associate).
+if (process.argv.includes("--associate")) {
+  const file = preparedAssociateFile(network);
+  if (!existsSync(file)) throw new Error(`nothing to co-sign: ${file} not found (the agent runs vault:associate first)`);
+  const p = JSON.parse(readFileSync(file, "utf8")) as PreparedAssociate;
+  if (p.network !== network) throw new Error(`prepared transaction is for ${p.network}, not ${network}`);
+  const ageS = Math.round((Date.now() - p.preparedAtMs) / 1000);
+  if (ageS > ASSOCIATE_VALID_SECONDS - 10) throw new Error(`prepared ${ageS}s ago; it has expired. Ask the agent to run vault:associate again.`);
+  inspectPrepared(p); // refuses anything but a TokenAssociate of exactly this vault and token(s)
+  console.log(`you are co-signing: TokenAssociate of ${p.tokens.join(", ")} for vault ${p.vault} (${network}), prepared ${ageS}s ago`);
+  const { wallet, hederaKey } = loadApprover();
+  const res = await fetch(`${mirrorBase(network)}/api/v1/accounts/${wallet.address.toLowerCase()}`);
+  const acct = (await res.json()) as { account?: string };
+  if (!acct.account) throw new Error(`no Hedera account for approver ${wallet.address}; fund it first`);
+  const client = (network === "mainnet" ? Client.forMainnet() : Client.forTestnet()).setOperator(AccountId.fromString(acct.account), hederaKey);
+  try {
+    const r = await cosignAndSubmit(p, hederaKey, client);
+    console.log(`co-signed and submitted: ${r.status} (tx ${r.transactionId}, fee ${r.feeTinybar} tinybar)`);
+  } finally {
+    client.close();
+  }
+  unlinkSync(file);
   process.exit(0);
 }
 
