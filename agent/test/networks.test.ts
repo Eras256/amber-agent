@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { requireNetwork } from "../src/cli/network-flag.js";
-import { MAINNET_RUN_CAP_CEILING_USD, mainnetRunCapUsd, NETWORK_IDS } from "../src/networks.js";
+import { assertMainnetVault, MAINNET_RUN_CAP_CEILING_USD, mainnetRunCapUsd, NETWORK_IDS } from "../src/networks.js";
+
+describe("mainnet runs only in vault mode", () => {
+  it("refuses mainnet without a vault, except in a dry run; testnet is unaffected", () => {
+    expect(() => assertMainnetVault("mainnet", null, false)).toThrow(/mainnet runs only in vault mode/);
+    expect(() => assertMainnetVault("mainnet", null, true)).not.toThrow();
+    expect(() => assertMainnetVault("mainnet", "0.0.123", false)).not.toThrow();
+    expect(() => assertMainnetVault("testnet", null, false)).not.toThrow();
+  });
+});
 import { buildPolicy, evaluate, usdToTinybar } from "../src/policy/policy.js";
 
 describe("network ids", () => {

@@ -21,7 +21,7 @@ import { loadState, saveState, stateFile } from "../loop/state.js";
 import { fetchHbarUsd, PRICE_SOURCE } from "../market/price.js";
 import { buildPolicy } from "../policy/policy.js";
 import { makeProposer } from "../proposer/proposer.js";
-import { mainnetRunCapUsd, NETWORK_IDS } from "../networks.js";
+import { assertMainnetVault, mainnetRunCapUsd, NETWORK_IDS } from "../networks.js";
 import { SCHEDULED_SWAP_GAS, scheduleStatus, scheduleSwap } from "../exec/schedule.js";
 import { solidityAddress } from "../exec/saucerswap.js";
 
@@ -75,6 +75,7 @@ const runCapUsd = network === "mainnet" ? mainnetRunCapUsd(process.env.AMBER_MAI
 // Vault mode: swap funds sit in a 2-of-2 vault (agent + human approver). The network runs
 // no swap from it without the approver's signature, so every swap WAITs and is scheduled.
 const vaultId = process.env.AMBER_VAULT_ID || null;
+assertMainnetVault(network, vaultId, dryRun);
 const policy = buildPolicy(network, usdPerHbar, { ...ids, approvers, runCapUsd, everySwapWaits: vaultId !== null });
 const scripted = cfg.llm.provider === "scripted";
 const proposer = makeProposer(cfg.llm, scripted ? demoScript(usdPerHbar) : undefined);
