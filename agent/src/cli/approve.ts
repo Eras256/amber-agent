@@ -12,6 +12,7 @@
 import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { ASSOCIATE_VALID_SECONDS, cosignAndSubmit, inspectPrepared, type PreparedAssociate } from "../exec/vault-associate.js";
 import { preparedAssociateFile } from "./prepared-file.js";
+import { NETWORK_IDS } from "../networks.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { AccountId, Client, PrivateKey, ScheduleId, ScheduleSignTransaction } from "@hiero-ledger/sdk";
@@ -43,15 +44,24 @@ if (process.argv.includes("--associate")) {
   if (p.network !== network) throw new Error(`prepared transaction is for ${p.network}, not ${network}`);
   const ageS = Math.round((Date.now() - p.preparedAtMs) / 1000);
   if (ageS > ASSOCIATE_VALID_SECONDS - 10) throw new Error(`prepared ${ageS}s ago; it has expired. Ask the agent to run vault:associate again.`);
-  inspectPrepared(p); // refuses anything but a TokenAssociate of exactly this vault and token(s)
-  console.log(`you are co-signing: TokenAssociate of ${p.tokens.join(", ")} for vault ${p.vault} (${network}), prepared ${ageS}s ago`);
-  const { wallet, hederaKey } = loadApprover();
+  const { wallet, hederaKey } = loadApprover(); // also loads the approver's own AMBER_VAULT_ID / AMBER_AGENT_ACCOUNT
+  const expected = {
+    vault: process.env.AMBER_VAULT_ID ?? "",
+    payer: process.env.AMBER_AGENT_ACCOUNT ?? "",
+    tokens: NETWORK_IDS[network].swapOut,
+  };
+  if (!expected.vault || !expected.payer) {
+    throw new Error(`add AMBER_VAULT_ID and AMBER_AGENT_ACCOUNT (public values) to ${keyFile}, so you check against your own config`);
+  }
+  // refuses anything but a TokenAssociate of YOUR vault and the expected token(s), paid by the agent account
+  inspectPrepared(p, expected);
+  console.log(`you are co-signing: TokenAssociate of ${expected.tokens.join(", ")} for vault ${expected.vault} (${network}), paid by ${expected.payer}, prepared ${ageS}s ago`);
   const res = await fetch(`${mirrorBase(network)}/api/v1/accounts/${wallet.address.toLowerCase()}`);
   const acct = (await res.json()) as { account?: string };
   if (!acct.account) throw new Error(`no Hedera account for approver ${wallet.address}; fund it first`);
   const client = (network === "mainnet" ? Client.forMainnet() : Client.forTestnet()).setOperator(AccountId.fromString(acct.account), hederaKey);
   try {
-    const r = await cosignAndSubmit(p, hederaKey, client);
+    const r = await cosignAndSubmit(p, expected, hederaKey, client);
     console.log(`co-signed and submitted: ${r.status} (tx ${r.transactionId}, fee ${r.feeTinybar} tinybar)`);
   } finally {
     client.close();

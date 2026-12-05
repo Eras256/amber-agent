@@ -58,30 +58,39 @@ export async function prepareVaultAssociate(
   };
 }
 
+/** What the approver independently expects (from its own config and the code), never from the prepared file. */
+export type ExpectedAssociate = { vault: string; tokens: string[]; payer: string };
+
 /**
- * Checks that the prepared bytes are exactly a TokenAssociate of the expected
- * vault and tokens before the approver signs them. Returns the transaction.
+ * Checks the prepared bytes are exactly a TokenAssociate of the approver's
+ * own vault and the expected tokens, paid by the agent's ops account (never
+ * by the vault, which the two signatures would otherwise authorize to pay).
  */
-export function inspectPrepared(p: PreparedAssociate): TokenAssociateTransaction {
+export function inspectPrepared(p: PreparedAssociate, expected: ExpectedAssociate): TokenAssociateTransaction {
   const tx = Transaction.fromBytes(Buffer.from(p.bytesBase64, "base64"));
   if (!(tx instanceof TokenAssociateTransaction)) {
     throw new Error(`prepared bytes are a ${tx.constructor.name}, not a TokenAssociateTransaction`);
   }
   const account = tx.accountId?.toString();
   const tokens = (tx.tokenIds ?? []).map((t) => t.toString()).sort();
-  if (account !== p.vault) throw new Error(`prepared associate is for ${account}, expected the vault ${p.vault}`);
-  if (JSON.stringify(tokens) !== JSON.stringify([...p.tokens].sort())) {
-    throw new Error(`prepared associate tokens ${tokens.join(",")} differ from ${p.tokens.join(",")}`);
+  const payer = tx.transactionId?.accountId?.toString();
+  if (account !== expected.vault) throw new Error(`prepared associate is for ${account}, expected your vault ${expected.vault}`);
+  if (JSON.stringify(tokens) !== JSON.stringify([...expected.tokens].sort())) {
+    throw new Error(`prepared associate tokens ${tokens.join(",")} differ from ${expected.tokens.join(",")}`);
+  }
+  if (payer !== expected.payer) {
+    throw new Error(`prepared associate is paid by ${payer}, expected the agent account ${expected.payer}`);
   }
   return tx;
 }
 
 export async function cosignAndSubmit(
   p: PreparedAssociate,
+  expected: ExpectedAssociate,
   approverKey: PrivateKey,
   client: Client,
 ): Promise<{ status: string; transactionId: string; feeTinybar: string }> {
-  const tx = inspectPrepared(p);
+  const tx = inspectPrepared(p, expected);
   const signed = await tx.sign(approverKey);
   const resp = await signed.execute(client);
   const rec = await resp.getRecord(client);
