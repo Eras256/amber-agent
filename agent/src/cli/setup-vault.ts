@@ -33,7 +33,9 @@ try {
   const rec = await created.getRecord(client);
   const vault = rec.receipt.accountId!;
   console.log(`vault ${vault.toString()} (${network}), KeyList threshold 2, fee ${rec.transactionFee.toString()}`);
-  for (const token of NETWORK_IDS[network].swapOut) {
+  const noSeed = process.argv.includes("--no-seed");
+  if (noSeed) console.log("--no-seed: not seeding; associate the token with vault:associate + approve --associate");
+  for (const token of noSeed ? [] : NETWORK_IDS[network].swapOut) {
     const res = await fetch(`${mirrorBase(network)}/api/v1/accounts/${op.accountId.toString()}/tokens?token.id=${token}`);
     const held = ((await res.json()) as { tokens?: { balance: number }[] }).tokens?.[0]?.balance ?? 0;
     if (held < 1) {
