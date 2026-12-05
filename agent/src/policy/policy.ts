@@ -83,6 +83,8 @@ export type PolicyIds = {
   dataSellers?: string[];
   /** Total spend per run (amount plus fees of confirmed swaps). Default 1 USD. */
   runCapUsd?: number;
+  /** Vault mode: the funds need the human's signature on-chain, so every swap WAITs. */
+  everySwapWaits?: boolean;
 };
 
 /**
@@ -100,7 +102,7 @@ export function buildPolicy(network: "testnet" | "mainnet", usdPerHbar: number, 
     allowFeePayers: [...ids.x402FeePayers],
     allowDataSellers: [...(ids.dataSellers ?? [])],
     allowApprovers: (ids.approvers ?? []).map((a) => a.toLowerCase()),
-    approvalAboveTinybar: network === "mainnet" ? "0" : t(0.1),
+    approvalAboveTinybar: network === "mainnet" || ids.everySwapWaits ? "0" : t(0.1),
     maxAmountTinybar: t(0.25),
     totalSpendCapTinybar: t(ids.runCapUsd ?? 1.0),
     x402PerCallCapTinybar: t(0.01),

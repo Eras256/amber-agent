@@ -12,6 +12,8 @@ export type PendingWait = {
   action: SwapAction;
   createdAtMs: number;
   expiresAtMs: number;
+  /** Vault mode: the on-chain schedule holding the exact swap until the approver signs. */
+  scheduleId?: string;
 };
 
 /**

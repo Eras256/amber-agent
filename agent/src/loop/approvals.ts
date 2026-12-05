@@ -5,6 +5,7 @@ import { evaluate } from "../policy/policy.js";
 import { APPROVAL_PREFIX, type DecisionRecord, verifyApproval } from "../receipt/receipt.js";
 import type { PendingWait, LoopState } from "./state.js";
 import { publishAndMaybeExecute, type TickDeps, type TickResult } from "./tick.js";
+import type { ScheduleStatus } from "../exec/schedule.js";
 
 /**
  * Off-chain human approval of WAIT decisions.
@@ -22,7 +23,7 @@ import { publishAndMaybeExecute, type TickDeps, type TickResult } from "./tick.j
  * This is not network-enforced: until the 2-of-2 key account exists, the
  * network would accept a swap signed by the agent alone.
  */
-export type Approval = { by: string; at: string; signature: string; wait: string };
+export type Approval = { by: string; at: string; signature: string; wait: string; scheduleSignTx?: string };
 
 export function approvalsDir(network: "testnet" | "mainnet"): string {
   return process.env.AMBER_APPROVALS_DIR ?? join(homedir(), ".amber-state", "approvals", network);
@@ -64,6 +65,24 @@ export async function processPending(
   const now = deps.now();
   const keep: PendingWait[] = [];
   for (const p of state.pending) {
+    // Vault mode: the network decides. Read the schedule; the approval file only
+    // adds the human's signed statement to the receipt.
+    if (p.scheduleId && deps.scheduleStatus) {
+      const s = await deps.scheduleStatus(p.scheduleId);
+      if (s.state === "pending") {
+        keep.push(p);
+        continue;
+      }
+      if (s.state === "executed") {
+        out.push(await settleScheduled(p, s, readApproval(dir, p.waitHash), state, deps, now));
+        consume(dir, p.waitHash);
+      } else {
+        out.push(
+          await settle(p, "EXPIRED", `schedule ${p.scheduleId} ${s.state} without the approver's signature; the network never ran the swap`, state, deps, now),
+        );
+      }
+      continue;
+    }
     const approval = readApproval(dir, p.waitHash);
     if (approval) {
       out.push(await settleApproval(p, approval, state, deps, now));
@@ -76,6 +95,46 @@ export async function processPending(
   }
   state.pending = keep;
   return out;
+}
+
+/**
+ * The network ran the scheduled swap, which with a 2-of-2 vault key means the
+ * approver signed it on-chain. The SIGNED receipt carries the schedule, the
+ * executed transaction and, if the approver's signed statement is valid, the
+ * approval (with the ScheduleSign transaction).
+ */
+async function settleScheduled(
+  p: PendingWait,
+  s: Extract<ScheduleStatus, { state: "executed" }>,
+  a: Approval | null,
+  state: LoopState,
+  deps: TickDeps,
+  now: number,
+) {
+  const record = baseRecord(p, state);
+  let note = "";
+  if (a) {
+    const candidate = { ...record, approval: { ...a, by: a.by.toLowerCase() } };
+    const problems = verifyApproval(candidate, p.waitDoc).problems;
+    if (problems.length === 0) record.approval = candidate.approval;
+    else note = `; approver statement not attached (${problems.join("; ")})`;
+  } else {
+    note = "; no signed approver statement was provided";
+  }
+  const ok = s.result === "SUCCESS";
+  if (ok) {
+    state.spentTinybar = (BigInt(state.spentTinybar) + BigInt(record.intent.amount) + BigInt(s.feeTinybar)).toString();
+    state.lastSwapAtMs = now;
+  }
+  record.decision = {
+    ...record.decision,
+    outcome: ok ? "SIGNED" : "ENGINE_ERROR",
+    reason: ok
+      ? `executed by the network after the approver's ScheduleSign (${s.result})${note}`
+      : `scheduled swap ran but failed on-chain: ${s.result}${note}`,
+  };
+  record.execution = { scheduleId: p.scheduleId!, transactionId: s.transactionId, consensusTimestamp: s.consensusTimestamp };
+  return publishAndMaybeExecute(record, null, state, deps, now);
 }
 
 async function settleApproval(p: PendingWait, a: Approval, state: LoopState, deps: TickDeps, now: number) {

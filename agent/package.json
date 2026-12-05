@@ -13,7 +13,8 @@
     "loop": "tsx src/cli/loop.ts",
     "setup:associate": "tsx src/cli/setup-associate.ts",
     "approve": "tsx src/cli/approve.ts",
-    "setup:approver": "tsx src/cli/setup-approver.ts"
+    "setup:approver": "tsx src/cli/setup-approver.ts",
+    "setup:vault": "tsx src/cli/setup-vault.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
