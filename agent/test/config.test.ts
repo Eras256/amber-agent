@@ -30,6 +30,15 @@ describe("loadConfig", () => {
     ).toThrow(/testnet-only/);
   });
 
+  it("lets a dry run rehearse mainnet with the scripted proposer, still behind AGENT_ALLOW_MAINNET", () => {
+    const env = { AGENT_NETWORK: "mainnet", AGENT_ALLOW_MAINNET: "true", AGENT_LLM_PROVIDER: "scripted" };
+    expect(() => loadConfig(env)).toThrow(/testnet-only/);
+    expect(loadConfig(env, { dryRun: true }).llm.provider).toBe("scripted");
+    expect(() => loadConfig({ AGENT_NETWORK: "mainnet", AGENT_LLM_PROVIDER: "scripted" }, { dryRun: true })).toThrow(
+      /AGENT_ALLOW_MAINNET=true/,
+    );
+  });
+
   it("rejects an unknown effort level", () => {
     expect(() => loadConfig({ AGENT_LLM_EFFORT: "turbo" })).toThrow(/AGENT_LLM_EFFORT/);
   });
