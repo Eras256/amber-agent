@@ -20,9 +20,11 @@
         schedule a trade but only a human co-signature executes it. Every decision is a signed, hash-chained receipt
         on the Hedera Consensus Service; this page reads the topic from the public mirror node and verifies every
         hash, signature and chain link in the browser.</p>
-        <p>Receipts are on Hedera testnet (topic 0.0.11718389, agent 0.0.11718367). Receipts #41 to #80 were made by
-        Claude Opus 5.5 on 6 Dec 2026; #1 to #39 are self-tests or scripted proposals, labeled as such. The mainnet
-        vault and topic are set up and have not run a trade yet.</p>
+        <p>Testnet (topic 0.0.11718389, agent 0.0.11718367): receipts #41 to #98 were made by Claude Opus 5.5 on
+        6 Dec 2026; #1 to #39 are self-tests or scripted proposals, labeled as such. Mainnet (topic 0.0.10977539,
+        agent 0.0.10977533): the first receipts, #1, #4 and #7, are decisions by Claude Opus 5.5 on 6 Dec 2026, all
+        holds; no mainnet trade yet. Mainnet receipts:
+        <a href="https://mainnet-public.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages">https://mainnet-public.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages</a></p>
         <h2>Check every claim (public mirror node JSON, no account needed)</h2>
         <ol>
           <li>[testnet] Swap proposed by Claude Opus 5.5, allowed by the policy and executed (receipts #56, #59): <a href="https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978">https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978</a> (look for: CONTRACTCALL, SUCCESS)</li>
@@ -37,7 +39,7 @@
           <li>[testnet] Paid x402 data call to a seller that is not ours (receipts #37, #39): <a href="https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.7162784-1796336234-796925415">https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.7162784-1796336234-796925415</a> (look for: 1,000,000 tinybar to 0.0.11716440)</li>
           <li>[mainnet] Mainnet vault 0.0.10977540: 2 of 2, SAUCE associated: <a href="https://mainnet-public.mirrornode.hedera.com/api/v1/accounts/0.0.10977540">https://mainnet-public.mirrornode.hedera.com/api/v1/accounts/0.0.10977540</a> (look for: key starts 2a4e0802)</li>
           <li>[mainnet] Mainnet token association co-signed by both vault keys: <a href="https://mainnet-public.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796494415-453848000">https://mainnet-public.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796494415-453848000</a> (look for: TOKENASSOCIATE, SUCCESS)</li>
-          <li>[mainnet] Mainnet receipts topic 0.0.10977539 (set up, no receipts yet): <a href="https://mainnet-public.mirrornode.hedera.com/api/v1/topics/0.0.10977539">https://mainnet-public.mirrornode.hedera.com/api/v1/topics/0.0.10977539</a> (look for: admin_key null)</li>
+          <li>[mainnet] Mainnet receipts topic 0.0.10977539, no admin key, first receipts by Claude Opus 5.5: <a href="https://mainnet-public.mirrornode.hedera.com/api/v1/topics/0.0.10977539">https://mainnet-public.mirrornode.hedera.com/api/v1/topics/0.0.10977539</a> (look for: admin_key null)</li>
         </ol>
         <p>Code: <a href="https://github.com/Eras256/amber-agent">github.com/Eras256/amber-agent</a> (Apache-2.0).
         This page needs JavaScript to show the live decisions and run the verification.</p>

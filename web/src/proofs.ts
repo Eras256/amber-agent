@@ -23,6 +23,9 @@ export type Proof = {
   check: (json: unknown) => string | null;
 };
 
+/** Amber's mainnet receipts topic and agent account. */
+export const MAINNET = { topic: "0.0.10977539", agent: "0.0.10977533", vault: "0.0.10977540" } as const;
+
 export const MIRROR_API: Record<Network, string> = {
   testnet: "https://testnet.mirrornode.hedera.com/api/v1",
   mainnet: "https://mainnet-public.mirrornode.hedera.com/api/v1",
@@ -156,8 +159,8 @@ export const FIXED_PROOFS: Proof[] = [
   },
   {
     network: "mainnet",
-    claim: "Mainnet receipts topic is ready, with no admin key (no receipts on it yet)",
-    lookFor: "admin_key is null",
+    claim: "Mainnet receipts topic, no admin key; its first receipts are decisions by Claude Opus 5.5",
+    lookFor: "admin_key is null; the messages are signed receipts labeled model:claude-opus-5-5",
     mirror: `${M}/topics/0.0.10977539`,
     explorer: hashscan("mainnet", "topic", "0.0.10977539"),
     check: (j) => (obj(j).admin_key === null && obj(j).topic_id === "0.0.10977539" ? "no admin key" : null),

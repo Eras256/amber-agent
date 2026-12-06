@@ -7,11 +7,17 @@ import { badge, type Child, ext, h } from "./dom.js";
 
 export const REPO_URL = "https://github.com/Eras256/amber-agent";
 
-export function hero(): HTMLElement {
+/** mainnetLive: the mainnet topic has at least one receipt (read from the mirror node, never assumed). */
+export function hero(mainnetLive = false): HTMLElement {
   return h(
     "section",
     { class: "hero" },
-    h("p", { class: "eyebrow" }, h("span", { class: "dot", "aria-hidden": "true" }), "Live on Hedera testnet, decisions by Claude Opus 5.5"),
+    h(
+      "p",
+      { class: "eyebrow" },
+      h("span", { class: "dot", "aria-hidden": "true" }),
+      mainnetLive ? "Live on Hedera mainnet and testnet, decisions by Claude Opus 5.5" : "Live on Hedera testnet, decisions by Claude Opus 5.5",
+    ),
     h("h1", {}, "An agent that knows what it doesn't need to know."),
     h(
       "p",

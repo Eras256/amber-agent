@@ -29,29 +29,30 @@ Three things set it apart:
 > decisions are made by **Claude Opus 5.5** (label `model:claude-opus-5-5`); receipts #1 to #39 are
 > self-tests or **scripted** proposals, labeled as such.
 
-- Decisions page: [amber-agent-ebon.vercel.app](https://amber-agent-ebon.vercel.app). Read-only: it
+- Decisions page: [amberagent.vercel.app](https://amberagent.vercel.app). Read-only: it
   reads the testnet topic from the public mirror node and re-checks every receipt's hash,
   signature, chain and approvals in your browser as soon as it loads. No wallet, no keys.
-- Proof page: [amber-agent-ebon.vercel.app/#/proof](https://amber-agent-ebon.vercel.app/#/proof). Every
+- Proof page: [amberagent.vercel.app/#/proof](https://amberagent.vercel.app/#/proof). Every
   on-chain claim in this README, testnet and mainnet, with its mirror node record, fetched and
   checked in your browser. The same list is in [Verify it yourself](#verify-it-yourself).
-- Network: every receipt so far is on **Hedera testnet**. The mainnet vault and receipts topic are
-  set up and have not run a trade yet (see [Mainnet](#mainnet)).
+- Network: most receipts are on **Hedera testnet**. On **mainnet**, Claude Opus 5.5 made its first three
+  decisions on 6 Dec 2026 (all holds, [receipts on the mirror node](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages));
+  no mainnet trade yet (see [Mainnet](#mainnet)).
 - Receipts topic (testnet): [0.0.11718389](https://hashscan.io/testnet/topic/0.0.11718389).
 
 ## For judges: check it and try it in 5 minutes
 
 Nothing here needs a wallet or an account until step 5.
 
-1. **Open the [decisions page](https://amber-agent-ebon.vercel.app/#/decisions).** It reads the topic from the public mirror
+1. **Open the [decisions page](https://amberagent.vercel.app/#/decisions).** It reads the topic from the public mirror
    node and verifies every receipt in your browser as it loads (hash, signature, chain link, who
    paid): every row should say PASS.
-2. **Open the [proof page](https://amber-agent-ebon.vercel.app/#/proof).** Every on-chain claim in this README, testnet and
+2. **Open the [proof page](https://amberagent.vercel.app/#/proof).** Every on-chain claim in this README, testnet and
    mainnet, with its mirror node JSON and HashScan link. The page fetches each record and checks it
    in front of you.
-3. **Read the model's own reasoning** in a signed receipt: [receipt #80](https://amber-agent-ebon.vercel.app/#/r/80) (it chose
-   not to buy the quote, and wrote what would change its mind) or [receipt #74](https://amber-agent-ebon.vercel.app/#/r/74) (a
-   swap it proposed, executed in [#77](https://amber-agent-ebon.vercel.app/#/r/77)). "Raw receipt JSON" at the bottom is the
+3. **Read the model's own reasoning** in a signed receipt: [receipt #80](https://amberagent.vercel.app/#/r/80) (it chose
+   not to buy the quote, and wrote what would change its mind) or [receipt #74](https://amberagent.vercel.app/#/r/74) (a
+   swap it proposed, executed in [#77](https://amberagent.vercel.app/#/r/77)). "Raw receipt JSON" at the bottom is the
    exact document on HCS.
 4. **Try to fake a receipt.** On any receipt page, "Try to fake this receipt" edits a copy in your
    browser: change the amount and the hash no longer matches; recompute the hash too and the
@@ -68,7 +69,7 @@ Nothing here needs a wallet or an account until step 5.
    AGENT_LLM_PROVIDER=scripted npm run -w @amber/agent loop -- --ticks 3 --interval 20
    ```
 
-   Then open `https://amber-agent-ebon.vercel.app/?topic=0.0.y&agent=0.0.x#/decisions` with your ids: the same page verifies
+   Then open `https://amberagent.vercel.app/?topic=0.0.y&agent=0.0.x#/decisions` with your ids: the same page verifies
    your receipts. With `ANTHROPIC_API_KEY` set and no `AGENT_LLM_PROVIDER`, the loop asks Claude
    Opus 5.5 instead (about 4 US cents per decision).
 
@@ -76,7 +77,7 @@ Nothing here needs a wallet or an account until step 5.
    [0.0.11758293](https://hashscan.io/testnet/account/0.0.11758293), topic
    [0.0.11758296](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11758296/messages) with a self-test, ALLOWED, ENGINE_ERROR (the
    swap reverted because that account had not associated SAUCE), WAIT and DENY, all PASS on
-   [the page](https://amber-agent-ebon.vercel.app/?topic=0.0.11758296&agent=0.0.11758293#/decisions).
+   [the page](https://amberagent.vercel.app/?topic=0.0.11758296&agent=0.0.11758293#/decisions).
 
 ## If the agent key is stolen
 
@@ -92,7 +93,7 @@ fees and the small x402 data budget (about 5 HBAR on mainnet:
 
 ## First live run with the model (6 Dec 2026)
 
-Receipts [#41](https://amber-agent-ebon.vercel.app/#/r/41) to [#80](https://amber-agent-ebon.vercel.app/#/r/80) on the testnet topic: 12 decisions by Claude Opus 5.5, 135 s apart,
+Receipts [#41](https://amberagent.vercel.app/#/r/41) to [#80](https://amberagent.vercel.app/#/r/80) on the testnet topic: 12 decisions by Claude Opus 5.5, 135 s apart,
 with the x402 data seller switched on.
 
 - The model was asked 12 times whether an extra quote was worth paying for. It bought it
@@ -100,27 +101,27 @@ with the x402 data seller switched on.
   would have paid: HBAR was in a full-strength downtrend in a volatile market, and the model judged
   that one quote could not change its decision.
 - It proposed two swaps on its own, 1.5 HBAR into SAUCE each time, under the approval threshold; the policy
-  allowed them and they were executed: [#56](https://amber-agent-ebon.vercel.app/#/r/56) then [#59](https://amber-agent-ebon.vercel.app/#/r/59) ([transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978)), [#74](https://amber-agent-ebon.vercel.app/#/r/74) then [#77](https://amber-agent-ebon.vercel.app/#/r/77) ([transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505)).
+  allowed them and they were executed: [#56](https://amberagent.vercel.app/#/r/56) then [#59](https://amberagent.vercel.app/#/r/59) ([transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978)), [#74](https://amberagent.vercel.app/#/r/74) then [#77](https://amberagent.vercel.app/#/r/77) ([transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505)).
 - The model did not buy the quote in this run, so no receipt shows the data changing a
   decision yet. The purchase path itself (policy check, payment, settlement) is shown by the scripted
-  receipts [#37](https://amber-agent-ebon.vercel.app/#/r/37) and [#39](https://amber-agent-ebon.vercel.app/#/r/39).
+  receipts [#37](https://amberagent.vercel.app/#/r/37) and [#39](https://amberagent.vercel.app/#/r/39).
 
 | # | Outcome | Proposal | Data decision (old rule) | The model's reason | Proof (HCS message) |
 | --- | --- | --- | --- | --- | --- |
-| [41](https://amber-agent-ebon.vercel.app/#/r/41) | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party quote would not overturn a strong downtrend signal in a volatile regime, so it would not change the hold decision. | [HashScan](https://hashscan.io/testnet/transaction/1796538202.859506104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/41) |
-| [44](https://amber-agent-ebon.vercel.app/#/r/44) | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party quote would not overturn a strong downtrend signal in a volatile regime, so it is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796538350.386933104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/44) |
-| [47](https://amber-agent-ebon.vercel.app/#/r/47) | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single independent HBAR/USD quote would not reverse a strength-1 downtrend in a volatile regime, so it is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796538498.286915104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/47) |
-| [50](https://amber-agent-ebon.vercel.app/#/r/50) | HOLD | hold, confidence 0.8 | skip (rule: buy) | With a full-strength downtrend in a volatile regime, a single third-party quote is very unlikely to justify a swap, so it is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796538646.424818868), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/50) |
-| [53](https://amber-agent-ebon.vercel.app/#/r/53) | HOLD | hold, confidence 0.6 | skip (rule: buy) | A single third-party HBAR/USD quote would not overturn a strong downtrend in a volatile regime, so it is unlikely to change a hold and is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796538794.400146478), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/53) |
-| [56](https://amber-agent-ebon.vercel.app/#/r/56) | ALLOWED | swap 1.5 HBAR, confidence 0.6 | skip (rule: buy) | A single third-party spot quote would not overturn a full-strength downtrend built from 21 samples, so the cost is not justified. | [HashScan](https://hashscan.io/testnet/transaction/1796538941.686863104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/56) |
-| [59](https://amber-agent-ebon.vercel.app/#/r/59) | SIGNED | follow-up of #56: the swap was executed ([swap transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978)) | | | [HashScan](https://hashscan.io/testnet/transaction/1796538943.846768104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/59) |
-| [62](https://amber-agent-ebon.vercel.app/#/r/62) | HOLD | hold, confidence 0.7 | skip (rule: buy) | A single third-party HBAR/USD quote would not overturn a strong downtrend signal in a volatile regime, so it is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796539090.843306745), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/62) |
-| [65](https://amber-agent-ebon.vercel.app/#/r/65) | HOLD | hold, confidence 0.75 | skip (rule: buy) | A single third-party quote would not overturn a full-strength downtrend in a volatile regime, so the cost is not justified. | [HashScan](https://hashscan.io/testnet/transaction/1796539239.886808104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/65) |
-| [68](https://amber-agent-ebon.vercel.app/#/r/68) | HOLD | hold, confidence 0.72 | skip (rule: buy) | A single third-party quote would not reverse a strength-1 downtrend in a volatile regime, so my hold would stand and the cost would be wasted. | [HashScan](https://hashscan.io/testnet/transaction/1796539387.006967104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/68) |
-| [71](https://amber-agent-ebon.vercel.app/#/r/71) | HOLD | hold, confidence 0.65 | skip (rule: buy) | A single third-party quote would not settle what the allowed token is or how it behaves, so the hold would stand whatever the quote shows. | [HashScan](https://hashscan.io/testnet/transaction/1796539538.386915784), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/71) |
-| [74](https://amber-agent-ebon.vercel.app/#/r/74) | ALLOWED | swap 1.5 HBAR, confidence 0.55 | skip (rule: buy) | The quote could cost up to about 14% of this modest trade, and one spot price is unlikely to overturn a full-strength trend over 26 samples. | [HashScan](https://hashscan.io/testnet/transaction/1796539693.176863145), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/74) |
-| [77](https://amber-agent-ebon.vercel.app/#/r/77) | SIGNED | follow-up of #74: the swap was executed ([swap transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505)) | | | [HashScan](https://hashscan.io/testnet/transaction/1796539697.254605822), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/77) |
-| [80](https://amber-agent-ebon.vercel.app/#/r/80) | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party HBAR/USD quote would not turn a weak, volatile downtrend into a buy signal, so it is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796539847.203028104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/80) |
+| [41](https://amberagent.vercel.app/#/r/41) | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party quote would not overturn a strong downtrend signal in a volatile regime, so it would not change the hold decision. | [HashScan](https://hashscan.io/testnet/transaction/1796538202.859506104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/41) |
+| [44](https://amberagent.vercel.app/#/r/44) | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party quote would not overturn a strong downtrend signal in a volatile regime, so it is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796538350.386933104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/44) |
+| [47](https://amberagent.vercel.app/#/r/47) | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single independent HBAR/USD quote would not reverse a strength-1 downtrend in a volatile regime, so it is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796538498.286915104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/47) |
+| [50](https://amberagent.vercel.app/#/r/50) | HOLD | hold, confidence 0.8 | skip (rule: buy) | With a full-strength downtrend in a volatile regime, a single third-party quote is very unlikely to justify a swap, so it is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796538646.424818868), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/50) |
+| [53](https://amberagent.vercel.app/#/r/53) | HOLD | hold, confidence 0.6 | skip (rule: buy) | A single third-party HBAR/USD quote would not overturn a strong downtrend in a volatile regime, so it is unlikely to change a hold and is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796538794.400146478), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/53) |
+| [56](https://amberagent.vercel.app/#/r/56) | ALLOWED | swap 1.5 HBAR, confidence 0.6 | skip (rule: buy) | A single third-party spot quote would not overturn a full-strength downtrend built from 21 samples, so the cost is not justified. | [HashScan](https://hashscan.io/testnet/transaction/1796538941.686863104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/56) |
+| [59](https://amberagent.vercel.app/#/r/59) | SIGNED | follow-up of #56: the swap was executed ([swap transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978)) | | | [HashScan](https://hashscan.io/testnet/transaction/1796538943.846768104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/59) |
+| [62](https://amberagent.vercel.app/#/r/62) | HOLD | hold, confidence 0.7 | skip (rule: buy) | A single third-party HBAR/USD quote would not overturn a strong downtrend signal in a volatile regime, so it is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796539090.843306745), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/62) |
+| [65](https://amberagent.vercel.app/#/r/65) | HOLD | hold, confidence 0.75 | skip (rule: buy) | A single third-party quote would not overturn a full-strength downtrend in a volatile regime, so the cost is not justified. | [HashScan](https://hashscan.io/testnet/transaction/1796539239.886808104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/65) |
+| [68](https://amberagent.vercel.app/#/r/68) | HOLD | hold, confidence 0.72 | skip (rule: buy) | A single third-party quote would not reverse a strength-1 downtrend in a volatile regime, so my hold would stand and the cost would be wasted. | [HashScan](https://hashscan.io/testnet/transaction/1796539387.006967104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/68) |
+| [71](https://amberagent.vercel.app/#/r/71) | HOLD | hold, confidence 0.65 | skip (rule: buy) | A single third-party quote would not settle what the allowed token is or how it behaves, so the hold would stand whatever the quote shows. | [HashScan](https://hashscan.io/testnet/transaction/1796539538.386915784), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/71) |
+| [74](https://amberagent.vercel.app/#/r/74) | ALLOWED | swap 1.5 HBAR, confidence 0.55 | skip (rule: buy) | The quote could cost up to about 14% of this modest trade, and one spot price is unlikely to overturn a full-strength trend over 26 samples. | [HashScan](https://hashscan.io/testnet/transaction/1796539693.176863145), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/74) |
+| [77](https://amberagent.vercel.app/#/r/77) | SIGNED | follow-up of #74: the swap was executed ([swap transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505)) | | | [HashScan](https://hashscan.io/testnet/transaction/1796539697.254605822), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/77) |
+| [80](https://amberagent.vercel.app/#/r/80) | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party HBAR/USD quote would not turn a weak, volatile downtrend into a buy signal, so it is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796539847.203028104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/80) |
 
 The forecast was the same kind on every decision (volatile market, downtrend at full strength),
 so this run does not show the model buying; it shows it declining to pay where the rule would have.
@@ -128,6 +129,14 @@ so this run does not show the model buying; it shows it declining to pay where t
 The number opens the receipt on the decisions page, decoded and verified. A receipt is 2 or 3 HCS
 messages; the proof links open the first one (base64 on the mirror node). Each receipt's page on the decisions page shows the same fields, and the counts at the top of the
 page are recomputed in the browser from the topic.
+
+### Second testnet run, about an hour later
+
+Receipts [#83](https://amberagent.vercel.app/#/r/83) to [#98](https://amberagent.vercel.app/#/r/98) ([mirror node](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages?sequencenumber=gte:83&limit=25)):
+6 more decisions by Claude Opus 5.5, all holds. The market was still volatile, so the old rule
+would have bought the quote every time; the model skipped it all 6 times. Across both runs: 18
+decisions, 18 skips where the rule would have paid. In [#92](https://amberagent.vercel.app/#/r/92) it also weighed the price:
+the quote "is not worth roughly 4% of the remaining balance".
 
 ## Verify it yourself
 
@@ -147,7 +156,7 @@ JavaScript.
 | A swap the model proposed, executed | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978): `CONTRACTCALL`, `SUCCESS` (receipts #56 and #59) | [HashScan](https://hashscan.io/testnet/transaction/0.0.11718367@1796538934.599520978) |
 | A swap the model proposed, executed | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505): `CONTRACTCALL`, `SUCCESS` (receipts #74 and #77) | [HashScan](https://hashscan.io/testnet/transaction/0.0.11718367@1796539687.605324505) |
 | A paid x402 data call to a seller that is not ours | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.7162784-1796336234-796925415): 1,000,000 tinybar from the agent `0.0.11718367` to `0.0.11716440` (receipts seq 37 and 39) | |
-| Mainnet receipts topic, ready, no admin key, no receipts yet | [topic 0.0.10977539](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539): `admin_key` is `null`; [messages](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages) is empty | [HashScan](https://hashscan.io/mainnet/topic/0.0.10977539) |
+| Mainnet receipts topic, no admin key, first decisions by Claude Opus 5.5 | [topic 0.0.10977539](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539): `admin_key` is `null`; [messages](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages): receipts #1, #4, #7, label `model:claude-opus-5-5` | [HashScan](https://hashscan.io/mainnet/topic/0.0.10977539) |
 | Mainnet vault: 2 of 2, token associated by co-signature | [account 0.0.10977540](https://mainnet.mirrornode.hedera.com/api/v1/accounts/0.0.10977540), [association](https://mainnet.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796494415-453848000): `TOKENASSOCIATE`, `SUCCESS` | [HashScan](https://hashscan.io/mainnet/account/0.0.10977540) |
 
 Receipts larger than one HCS message are split into chunks; the decisions page joins them and
@@ -203,7 +212,7 @@ code. Source: [policy.ts](https://github.com/Eras256/amber-agent/blob/main/agent
 
 ## Human approval, before and after the vault
 
-- **Before the vault** (testnet receipts [#27](https://amber-agent-ebon.vercel.app/#/r/27) to [#32](https://amber-agent-ebon.vercel.app/#/r/32)): the agent's account had a single key. The
+- **Before the vault** (testnet receipts [#27](https://amberagent.vercel.app/#/r/27) to [#32](https://amberagent.vercel.app/#/r/32)): the agent's account had a single key. The
   approver signed `amber-approve-v1:<WAIT receipt hash>` off-chain and our loop checked it. The
   network would have accepted a swap signed by the agent alone. That gap is why the vault exists.
 - **With the vault** (current code): the approval is a ScheduleSign on Hedera, paid by the
@@ -217,13 +226,21 @@ code. Source: [policy.ts](https://github.com/Eras256/amber-agent/blob/main/agent
 
 ## Mainnet
 
-- Receipts topic [0.0.10977539](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539)
-  (no admin key; no receipts yet).
+- Receipts topic [0.0.10977539](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539) (no admin key). Its first receipts,
+  [#1](https://amberagent.vercel.app/?topic=0.0.10977539&network=mainnet&agent=0.0.10977533#/r/1),
+  [#4](https://amberagent.vercel.app/?topic=0.0.10977539&network=mainnet&agent=0.0.10977533#/r/4) and
+  [#7](https://amberagent.vercel.app/?topic=0.0.10977539&network=mainnet&agent=0.0.10977533#/r/7), are decisions by Claude Opus 5.5
+  on 6 Dec 2026, paid by the mainnet agent [0.0.10977533](https://mainnet.mirrornode.hedera.com/api/v1/accounts/0.0.10977533)
+  ([raw messages](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages)). All three are holds. The forecast there was flat
+  with zero strength, so the old rule would have bought the quote; the model skipped it with a
+  different reason than on testnet: one quote "cannot create a trend signal from a flat,
+  zero-strength forecast". On mainnet x402 data purchases are off, so a buy would have been refused
+  by the policy anyway.
 - Vault [0.0.10977540](https://mainnet.mirrornode.hedera.com/api/v1/accounts/0.0.10977540):
   2-of-2 KeyList, 4 HBAR, SAUCE associated by co-signature.
-- No mainnet swap has run yet. When one does, its WAIT, schedule and SIGNED receipt will be on that
-  topic and this section will link them.
-- The decisions page opens it too: [amber-agent-ebon.vercel.app/?topic=0.0.10977539&network=mainnet](https://amber-agent-ebon.vercel.app/?topic=0.0.10977539&network=mainnet#/decisions)
+- No mainnet swap has run yet. Every mainnet swap WAITs for the human's ScheduleSign; when one runs,
+  its WAIT, schedule and SIGNED receipt will be on that topic and this section will link them.
+- The decisions page opens it too: [amberagent.vercel.app/?topic=0.0.10977539&network=mainnet](https://amberagent.vercel.app/?topic=0.0.10977539&network=mainnet#/decisions)
   (empty until the first mainnet decision).
 
 ## Hedera services used
@@ -235,7 +252,7 @@ code. Source: [policy.ts](https://github.com/Eras256/amber-agent/blob/main/agent
 | Accounts and keys | The vault's 2-of-2 KeyList is what enforces the approval | [vault 0.0.11740689](https://testnet.mirrornode.hedera.com/api/v1/accounts/0.0.11740689) |
 | Token Service (HTS) | Token association for the vault, co-signed by both keys | [mainnet association](https://mainnet.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796494415-453848000) |
 | Smart contract calls | Swaps through the SaucerSwap V1 router | [model swap](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978) |
-| Mirror node | Schedule state for the loop, and every check on the decisions page | [decisions page](https://amber-agent-ebon.vercel.app/#/decisions) |
+| Mirror node | Schedule state for the loop, and every check on the decisions page | [decisions page](https://amberagent.vercel.app/#/decisions) |
 | x402 on Hedera | Paid data calls through the Blocky402 facilitator, gated by the policy | [payment to the seller](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.7162784-1796336234-796925415) |
 
 ## Network footprint per agent
@@ -251,8 +268,8 @@ messages by 6 Dec 2026 (a receipt is 2 or 3 chunks).
 
 ## Known issues
 
-- **Testnet [seq 35](https://amber-agent-ebon.vercel.app/#/r/35) is a wrong `EXPIRED`** for WAIT [27](https://amber-agent-ebon.vercel.app/#/r/27), which had already been approved and executed
-  ([seq 29](https://amber-agent-ebon.vercel.app/#/r/29) and [32](https://amber-agent-ebon.vercel.app/#/r/32)). Cause: a loop state bug, fixed in [#27](https://github.com/Eras256/amber-agent/pull/27). The topic is append-only, so the receipt
+- **Testnet [seq 35](https://amberagent.vercel.app/#/r/35) is a wrong `EXPIRED`** for WAIT [27](https://amberagent.vercel.app/#/r/27), which had already been approved and executed
+  ([seq 29](https://amberagent.vercel.app/#/r/29) and [32](https://amberagent.vercel.app/#/r/32)). Cause: a loop state bug, fixed in [#27](https://github.com/Eras256/amber-agent/pull/27). The topic is append-only, so the receipt
   stays; the decisions page flags it as a conflicting follow-up.
 - Receipts #1 to #39 are scripted or self-tests (see Status).
 - No vault-mode receipt is on the testnet topic yet; the vault flow is shown by the schedules in
