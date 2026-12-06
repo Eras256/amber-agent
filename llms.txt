@@ -30,9 +30,10 @@ This file is for AI reviewers and anyone who reads without JavaScript. Every fac
 
 ## What the receipts show (6 Dec 2026)
 
-Testnet, 39 receipts: HOLD 17, ALLOWED 8, SIGNED 6, DENY 4, WAIT 2, EXPIRED 1, MALFORMED 1.
+Testnet, 48 receipts: HOLD 24, ALLOWED 8, SIGNED 7, DENY 4, WAIT 3, EXPIRED 1, MALFORMED 1.
 - #1 to #39: self-tests (#1, #3) and scripted proposals. From #41 on, every proposal is by Claude Opus 5.5.
-- 18 decisions by Claude Opus 5.5: #41 to #80 (first run) and #83 to #98 (second run, about an hour later).
+- 26 decisions by Claude Opus 5.5: #41 to #80 (first run), #83 to #98 (second run, about an hour later) and #101 to #122 (third run, in vault mode).
+- A swap by Claude held in the 2-of-2 vault and approved by a human: Claude proposed it (WAIT #122, schedule 0.0.11759639, paid by vault 0.0.11759529); the human approver signed it with ScheduleSign from their own account 2.5 minutes later (https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11740674-1796547227-173311809); Hedera ran it 1 ns after that signature (https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796547076-838977415?scheduled=true, CONTRACTCALL, SUCCESS, scheduled true); the agent published SIGNED #125. Schedule: https://testnet.mirrornode.hedera.com/api/v1/schedules/0.0.11759639
 - Two swaps proposed by the model, allowed and executed: #56 then #59 (https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978) and #74 then #77 (https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505). Both CONTRACTCALL, SUCCESS, through the SaucerSwap V1 router.
 - Refusals by the policy: #9 (token 0.0.666666 is not in the allowlist) and #21 (rate limit: last swap 7 s ago, minimum 120 s), both on scripted proposals. #1 and #3 are self-test DENY receipts.
 - A WAIT that a human approved and that executed: WAIT #27, approval #29, SIGNED #32.
@@ -40,20 +41,21 @@ Testnet, 39 receipts: HOLD 17, ALLOWED 8, SIGNED 6, DENY 4, WAIT 2, EXPIRED 1, M
 
 Mainnet, 3 receipts: #1, #4, #7, all HOLD, all by Claude Opus 5.5, all paid by the mainnet agent 0.0.10977533.
 
-Across both networks: 21 decisions by Claude Opus 5.5. In all 21 the fixed rule would have bought the quote (testnet: volatile market, full-strength downtrend; mainnet: flat, zero-strength trend). The model skipped it all 21 times and gave a reason each time; on mainnet it gave a different argument than on testnet ("a single quote cannot create a trend signal from a flat, zero-strength forecast").
+Across both networks: 29 decisions by Claude Opus 5.5. In all 29 the fixed rule would have bought the quote (testnet: volatile market, full-strength downtrend; mainnet: flat, zero-strength trend). The model skipped it all 29 times and gave a reason each time; on mainnet it gave a different argument than on testnet ("a single quote cannot create a trend signal from a flat, zero-strength forecast").
 
-Verification: the live page reports 42 of 42 receipts passing (hash, signature, chain link, payer) and 14 of 14 on-chain claims confirmed.
+Verification: the live page re-checks every receipt on both topics (51 on 6 Dec 2026: hash, signature, chain link, payer) and every on-chain claim on the proof page, in the browser.
 
 ## What the receipts do not show
 
 - No receipt shows the model buying the quote, so none shows paid data changing a decision. The purchase path itself (policy check, x402 payment, settlement) is in scripted receipts #37 and #39, and the payment is on chain: https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.7162784-1796336234-796925415 (1,000,000 tinybar from the agent to the third-party seller 0.0.11716440).
 - No model decision was a DENY: the model never proposed anything the policy had to refuse. The DENY receipts are on scripted proposals.
 - No swap has run on mainnet yet. On mainnet, x402 data purchases are off by policy.
-- No vault-mode receipt is on the testnet topic: the vault flow is shown by the schedules below. In those two testnet proof runs the approver was a throwaway key that signed about one second after the schedule was created; what they show is that execution happened at the approver's signature, not at creation.
+- The two earlier testnet vault proof runs (schedules 0.0.11740724 and 0.0.11741343) used a throwaway approver key that signed about one second after the schedule was created; they show that execution happens at the approver's signature. The human approval of a model's swap is the later run above (#122, #125).
 - Testnet #35 is a wrong EXPIRED for WAIT #27, which had already been approved and executed (#29, #32). Cause: a loop state bug, fixed in https://github.com/Eras256/amber-agent/pull/27. The topic is append-only, so the receipt stays; the page flags it as a conflicting follow-up.
 
 ## Network-enforced approval (2-of-2 vault)
 
+- Testnet vault 0.0.11759529, a threshold key of the agent and the human approver (ends ...c2d3e33a9548efa33b8c), used for Claude's swap #122 -> #125: https://testnet.mirrornode.hedera.com/api/v1/accounts/0.0.11759529
 - Testnet vault 0.0.11740689, key is a threshold key 2 of 2 (agent + human), "key" starts 2a4e0802: https://testnet.mirrornode.hedera.com/api/v1/accounts/0.0.11740689
 - Schedule 0.0.11740724: two signatures, executed_timestamp 1 ns after the second (the human's ScheduleSign): https://testnet.mirrornode.hedera.com/api/v1/schedules/0.0.11740724
 - The scheduled swap paid out of the vault: https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796450525-907412593?scheduled=true (CONTRACTCALL, SUCCESS, scheduled true)

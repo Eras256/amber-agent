@@ -55,7 +55,9 @@ Nothing here needs a wallet or an account until step 5.
    in front of you.
 3. **Read the model's own reasoning** in a signed receipt: [receipt #80](https://amberagent.vercel.app/#/r/80) (it chose
    not to buy the quote, and wrote what would change its mind) or [receipt #74](https://amberagent.vercel.app/#/r/74) (a
-   swap it proposed, executed in [#77](https://amberagent.vercel.app/#/r/77)). "Raw receipt JSON" at the bottom is the
+   swap it proposed, executed in [#77](https://amberagent.vercel.app/#/r/77)), or [receipt #122](https://amberagent.vercel.app/#/r/122)
+   (a swap it proposed that waited in the vault until a human co-signed it, executed in
+   [#125](https://amberagent.vercel.app/#/r/125)). "Raw receipt JSON" at the bottom is the
    exact document on HCS.
 4. **Try to fake a receipt.** On any receipt page, "Try to fake this receipt" edits a copy in your
    browser: change the amount and the hash no longer matches; recompute the hash too and the
@@ -151,6 +153,22 @@ would have bought the quote every time; the model skipped it all 6 times. Across
 decisions, 18 skips where the rule would have paid. In [#92](https://amberagent.vercel.app/#/r/92) it also weighed the price:
 the quote "is not worth roughly 4% of the remaining balance".
 
+### A swap by Claude, held in the vault, approved by a human
+
+Third testnet run, in vault mode (new vault [0.0.11759529](https://testnet.mirrornode.hedera.com/api/v1/accounts/0.0.11759529), a 2-of-2
+key of the agent and the human approver; [HashScan](https://hashscan.io/testnet/account/0.0.11759529)):
+
+| Step | What happened | Record |
+| --- | --- | --- |
+| 1 | Claude Opus 5.5 proposed a 1 HBAR swap into SAUCE. In vault mode every swap waits, so the policy said WAIT and the agent scheduled that exact swap, paid by the vault | receipt [#122](https://amberagent.vercel.app/#/r/122), [schedule 0.0.11759639](https://testnet.mirrornode.hedera.com/api/v1/schedules/0.0.11759639) |
+| 2 | The human approver read it and signed with ScheduleSign from their own account, 2.5 minutes later | [ScheduleSign](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11740674-1796547227-173311809) |
+| 3 | Hedera ran the swap 1 ns after that signature, out of the vault | [scheduled transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796547076-838977415?scheduled=true): `CONTRACTCALL`, `SUCCESS`, `scheduled: true` |
+| 4 | The agent read the schedule from the mirror node and published SIGNED | receipt [#125](https://amberagent.vercel.app/#/r/125) |
+
+In #122 the model still skipped the paid quote, and said why: it "would cost about 7% of the remaining
+balance", and one more price point was unlikely to change "a small defensive swap that already needs
+human approval". The other seven decisions of that run (#101 to #119) were holds.
+
 ## Verify it yourself
 
 Every claim below is a public mirror node record. The JSON links need no account and no
@@ -159,6 +177,7 @@ JavaScript.
 | Claim | Mirror node (JSON) | Explorer |
 | --- | --- | --- |
 | The receipts topic has no admin key and only the agent can write to it | [topic](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389): `admin_key` is `null` | [HashScan](https://hashscan.io/testnet/topic/0.0.11718389) |
+| A swap Claude proposed ran only after a human co-signed it, 2.5 minutes later | [schedule 0.0.11759639](https://testnet.mirrornode.hedera.com/api/v1/schedules/0.0.11759639): two `signatures`, `executed_timestamp` 1 ns after the second; [scheduled swap](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796547076-838977415?scheduled=true): `CONTRACTCALL`, `SUCCESS` (receipts [#122](https://amberagent.vercel.app/#/r/122) and [#125](https://amberagent.vercel.app/#/r/125)) | [HashScan](https://hashscan.io/testnet/schedule/0.0.11759639) |
 | The vault needs 2 of 2 signatures | [account 0.0.11740689](https://testnet.mirrornode.hedera.com/api/v1/accounts/0.0.11740689): `key` starts `2a4e0802`, a threshold key with threshold 2; its first key is the [agent's](https://testnet.mirrornode.hedera.com/api/v1/accounts/0.0.11718367) (`035782e4...`) | [HashScan](https://hashscan.io/testnet/account/0.0.11740689) |
 | A swap scheduled by the agent ran only after the approver signed | [schedule 0.0.11740724](https://testnet.mirrornode.hedera.com/api/v1/schedules/0.0.11740724): two `signatures`; `executed_timestamp` is 1 ns after the second (the approver's ScheduleSign) | [HashScan](https://hashscan.io/testnet/schedule/0.0.11740724) |
 | The scheduled swap succeeded and paid out of the vault | [scheduled transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796450525-907412593?scheduled=true): `CONTRACTCALL`, `SUCCESS`, `scheduled: true` | |
@@ -285,8 +304,6 @@ messages by 6 Dec 2026 (a receipt is 2 or 3 chunks).
   ([seq 29](https://amberagent.vercel.app/#/r/29) and [32](https://amberagent.vercel.app/#/r/32)). Cause: a loop state bug, fixed in [#27](https://github.com/Eras256/amber-agent/pull/27). The topic is append-only, so the receipt
   stays; the decisions page flags it as a conflicting follow-up.
 - Receipts #1 to #39 are scripted or self-tests (see Status).
-- No vault-mode receipt is on the testnet topic yet; the vault flow is shown by the schedules in
-  the table above.
 
 ## Setup
 
