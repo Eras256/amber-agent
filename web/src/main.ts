@@ -5,6 +5,7 @@
 import "./style.css";
 import { contentHash, type DecisionReceipt, verifyReceipt } from "../../agent/src/receipt/receipt.js";
 import { KNOWN_CAUSES } from "./annotations.js";
+import { dataStats, type DataView, dataView } from "./datavalue.js";
 import {
   hashscanAccountUrl,
   hashscanMessageUrl,
@@ -225,6 +226,37 @@ function scriptedTag(): HTMLElement {
   );
 }
 
+/** Was the paid data worth it? Counted from the receipts where the model decided the purchase. */
+function dataPanel(): HTMLElement | null {
+  const st = dataStats(state!.entries);
+  if (st.decided === 0) return null;
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  return h(
+    "div",
+    { class: "data-panel" },
+    h("h3", {}, "Was the paid data worth it?"),
+    h(
+      "p",
+      {},
+      `In ${plural(st.decided, "decision", "decisions")} the model chose whether an extra quote was worth paying for, before seeing it. `,
+      st.bought
+        ? `It bought ${plural(st.bought, "time", "times")}, spending ${formatTinybar(st.spentTinybar)}, and the quote changed its proposal in ${st.changed} of ${st.bought}. `
+        : "It has not bought yet. ",
+      `It skipped ${plural(st.skipped, "time", "times")}`,
+      st.skipped ? `; in ${st.skippedWhereRuleBuys} of those the old volatility rule would have paid.` : ".",
+      st.notBought ? ` ${plural(st.notBought, "purchase was", "purchases were")} wanted but refused by the policy or failed.` : "",
+    ),
+    h("p", { class: "muted small-note" }, "Recomputed in your browser from the signed receipts on the topic. The rule's verdict is recomputed from each receipt's own forecast."),
+  );
+}
+
+function dataText(v: DataView): string {
+  if (v.choice === "skipped") return `Paid data: skipped by the model${v.rule === "buy" ? " (the old rule would have paid)" : ""}`;
+  if (v.choice === "not bought") return "Paid data: wanted by the model, not bought (refused or failed)";
+  const change = v.changed === true ? "it changed the proposal" : v.changed === false ? "same proposal after it" : "no second proposal";
+  return `Paid data: bought by the model, ${change}`;
+}
+
 function txLink(tx: string): HTMLElement {
   const s = state!;
   return s.demo ? mono(tx) : ext(hashscanTransactionUrl(s.network, tx), tx);
@@ -239,14 +271,16 @@ function accountLink(id: string): HTMLElement {
   }
 }
 
-const INFO_KNOWN = ["decision", "reason", "costTinybar", "source", "payTo", "settlementTx", "refused", "failed"];
+const INFO_KNOWN = ["decision", "decidedBy", "reason", "whatWouldChangeMyMind", "costTinybar", "source", "payTo", "settlementTx", "refused", "failed"];
 
 /** decision.infoPurchase: the buy/skip choice and, for x402 purchases, who was paid and how it settled. */
 function infoPurchaseTable(ip: Record<string, unknown>): HTMLElement {
   const text = (v: unknown) => (typeof v === "string" ? v : inlineValue(v));
   const rows: [string, Child][] = [];
   if (ip.decision !== undefined) rows.push(["Decision", text(ip.decision)]);
+  if (ip.decidedBy !== undefined) rows.push(["Decided by", text(ip.decidedBy)]);
   if (ip.reason !== undefined) rows.push(["Reason", text(ip.reason)]);
+  if (ip.whatWouldChangeMyMind !== undefined) rows.push(["What would change its mind", text(ip.whatWouldChangeMyMind)]);
   if (ip.costTinybar !== undefined) rows.push(["Cost", formatTinybar(ip.costTinybar)]);
   if (ip.source !== undefined) rows.push(["Source", text(ip.source)]);
   if (typeof ip.payTo === "string" && ip.payTo) rows.push(["Seller (payTo)", accountLink(ip.payTo)]);
@@ -403,6 +437,7 @@ function decisionsTable(entries: Entry[]): HTMLElement {
         r ? (r.record.decision.reason ?? "-") : (e.error ?? ""),
         r ? executionLine(r, "small") : null,
         r ? approvalLine(r, e.sequence, approvals, conflicts) : null,
+        r && dataView(r) ? h("span", { class: "data-line" }, dataText(dataView(r)!)) : null,
       ),
       statusCell(check),
       h("td", {}, s.demo ? h("span", { class: "muted" }, "demo") : ext(hashscanMessageUrl(s.network, e.consensusTimestamp), "HashScan")),
@@ -437,6 +472,7 @@ function listView(): HTMLElement {
     h("h1", { class: "page-title" }, "Decisions"),
     sourceLine(),
     summary(),
+    dataPanel(),
     s.incomplete.length
       ? h("p", { class: "notice" }, `${s.incomplete.length} message(s) still waiting for chunks; they will appear once complete.`)
       : null,
@@ -483,6 +519,7 @@ function liveProof(): HTMLElement {
         )
       : null,
     summary(),
+    dataPanel(),
     s.entries.length === 0 ? h("p", { class: "muted" }, "No decisions on this topic yet.") : decisionsTable(latest),
     h(
       "p",
@@ -566,6 +603,35 @@ function verifyPanel(e: Entry & { receipt: DecisionReceipt }): HTMLElement {
         : null,
       ...other.map((p) => line(false, "Format", p)),
     ),
+  );
+}
+
+/** Detail: the model's data decision, before and after the quote, and what the old rule would have done. */
+function dataSection(r: DecisionReceipt): HTMLElement | null {
+  const v = dataView(r);
+  if (!v) return null;
+  const p = (r.record.decision.proposal ?? {}) as Record<string, unknown>;
+  const side = (x: unknown): string => {
+    if (!x || typeof x !== "object") return "-";
+    const o = x as Record<string, unknown>;
+    if (o.error) return `call failed: ${String(o.error)}`;
+    const amount = o.action === "swap" ? ` ${formatTinybar(o.amountTinybar)}` : "";
+    const conf = typeof o.confidence === "number" ? `, confidence ${o.confidence}` : "";
+    return `${String(o.action ?? "-")}${amount}${conf}`;
+  };
+  const yesNo = v.changed === true ? "Yes" : v.changed === false ? "No" : "Nothing to compare";
+  return section(
+    "Paid data: was it worth it?",
+    kvTable([
+      ["Model's choice", v.choice === "bought" ? "Buy (paid)" : v.choice === "skipped" ? "Skip" : "Buy (not paid: refused or failed)"],
+      ["Why", v.why ?? "-"],
+      ["What would change its mind", v.whatWouldChangeMyMind ?? "-"],
+      ["Old volatility rule would", v.rule ? (v.rule === "buy" ? "Buy" : "Skip") : "-"],
+      ["Proposal before the data", side(p.beforeData)],
+      ["Proposal after the data", p.afterData ? side(p.afterData) : "-"],
+      ["The data changed the proposal", yesNo],
+      ["Cost", formatTinybar(v.costTinybar)],
+    ]),
   );
 }
 
@@ -661,6 +727,7 @@ function detailView(seq: number): HTMLElement {
           ["Nonce", rec.intent.nonce],
         ]),
       ),
+      dataSection(e.receipt),
       d.proposal ? section("Model proposal", objectTable(d.proposal)) : null,
       d.forecast ? section("Forecast", objectTable(d.forecast)) : null,
       d.infoPurchase
