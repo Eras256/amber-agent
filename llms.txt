@@ -10,6 +10,9 @@ This file is for AI reviewers and anyone who reads without JavaScript. Every fac
 - Code (Apache-2.0, public): https://github.com/Eras256/amber-agent
 - Live page (no server; reads and verifies both topics in the browser): https://amberagent.vercel.app
 - Every claim with its record, re-checked live: https://amberagent.vercel.app/#/proof
+- Decisions on each network: https://amberagent.vercel.app/#/decisions (testnet) and https://amberagent.vercel.app/?network=mainnet#/decisions (mainnet); the nav has a Testnet / Mainnet switch
+- Grade sheet: the decisions page downloads every decision on both networks as CSV or JSON (who proposed it, the x402 data decision and its reason, what a fixed rule would have done, the policy reason, transactions, verification), built in the browser
+- Prompts the agent sends to the model: SYSTEM_PROMPT, BEFORE_DATA_PROMPT and AFTER_DATA_PROMPT in https://github.com/Eras256/amber-agent/blob/main/agent/src/proposer/proposer.ts
 - Readable copies: README https://github.com/Eras256/amber-agent#readme and this file at https://github.com/Eras256/amber-agent/blob/main/llms.txt
 - How AI was used, file by file, and what the team decided: https://github.com/Eras256/amber-agent/blob/main/AI_USAGE.md
 

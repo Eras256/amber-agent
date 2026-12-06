@@ -33,3 +33,10 @@ PR #41 is merged now: main is 115748d (Merge pull request #41). Go ahead:
 3. Fork sync is optional now (the original repo is linked on ETHGlobal). If your watcher syncs it, fine; just confirm both main SHAs match.
 Report the deployment URL and each check.
 ```
+
+## After later merges
+
+The same instructions were given after each later merge (the logo, the responsive fixes, the menu,
+the outcome cards, the hero animation, the export, the network switch and the mainnet run), with
+only the pull request number, the expected commit and the live checks changed. Each time the AI
+checked the account, reset to the merged commit, ran the tests, deployed, and checked the live page.
