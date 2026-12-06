@@ -519,7 +519,6 @@ function liveProof(): HTMLElement {
         )
       : null,
     summary(),
-    dataPanel(),
     s.entries.length === 0 ? h("p", { class: "muted" }, "No decisions on this topic yet.") : decisionsTable(latest),
     h(
       "p",
@@ -529,8 +528,53 @@ function liveProof(): HTMLElement {
   );
 }
 
+/** The model's latest reasoning on the topic: what it chose about paid data and why, before acting. */
+function latestThinking(): HTMLElement {
+  const wrap = (...body: Child[]) =>
+    h("section", { class: "band thinking", id: "thinking" }, h("h2", { class: "section-title" }, "Its latest reasoning, on chain"), ...body);
+  if (!state) {
+    return wrap(
+      loadError
+        ? h("p", { class: "notice error" }, `Could not read the topic: ${loadError}`)
+        : h("p", { class: "muted loading" }, "Reading the topic from the mirror node..."),
+    );
+  }
+  const last = [...state.entries].reverse().find((e) => e.receipt && dataView(e.receipt));
+  if (!last) return wrap(h("p", { class: "muted" }, "No decision by the model on this topic yet."), dataPanel());
+  const r = last.receipt!;
+  const v = dataView(r)!;
+  const p = (r.record.decision.proposal ?? {}) as Record<string, unknown>;
+  const action = p.action === "swap" ? `swap ${formatTinybar(p.amountTinybar)}` : String(p.action ?? "-");
+  const quote = (label: string, text: string | null) =>
+    text ? h("div", { class: "quote" }, h("span", { class: "quote-label" }, label), h("blockquote", {}, text)) : null;
+  return wrap(
+    h(
+      "div",
+      { class: "thinking-card" },
+      h(
+        "p",
+        { class: "thinking-head" },
+        badge(r.record.decision.outcome),
+        " ",
+        h("a", { href: `#/r/${last.sequence}` }, `Receipt #${last.sequence}`),
+        h("span", { class: "muted" }, ` - ${formatTime(last.consensusTimestamp)} - ${String(p.model ?? "")}`),
+      ),
+      quote(v.choice === "bought" ? "Why it bought the quote" : v.choice === "skipped" ? "Why it did not buy the quote" : "Why it wanted the quote", v.why),
+      quote("What would change its mind", v.whatWouldChangeMyMind),
+      h(
+        "p",
+        { class: "thinking-meta" },
+        `Proposal: ${action}`,
+        typeof p.confidence === "number" ? `, confidence ${p.confidence}` : "",
+        v.rule === "buy" && v.choice === "skipped" ? ". A fixed volatility rule would have paid for the quote here." : ".",
+      ),
+    ),
+    dataPanel(),
+  );
+}
+
 function homeView(): HTMLElement {
-  return h("main", { class: "home" }, hero(), howItWorks(), whyItMatters(), liveProof());
+  return h("main", { class: "home" }, hero(), latestThinking(), howItWorks(), whyItMatters(), liveProof());
 }
 
 function problemsOf(c: EntryCheck): string[] {
