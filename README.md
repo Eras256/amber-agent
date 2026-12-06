@@ -79,6 +79,14 @@ Nothing here needs a wallet or an account until step 5.
    swap reverted because that account had not associated SAUCE), WAIT and DENY, all PASS on
    [the page](https://amberagent.vercel.app/?topic=0.0.11758296&agent=0.0.11758293#/decisions).
 
+## For AI reviewers
+
+The same facts as this README, in plain text with every link, are at
+[amberagent.vercel.app/llms.txt](https://amberagent.vercel.app/llms.txt). It lists where the receipts
+are on mainnet and testnet, what they show (including what they do not show), the approval proofs,
+and the five steps to verify a receipt without our page: canonical JSON, SHA-256, the signed
+statement, the EIP-191 signer, and the `prev` chain.
+
 ## If the agent key is stolen
 
 Whoever holds the agent key alone can create a schedule for a swap from the vault, and the

@@ -62,6 +62,8 @@ const app = document.getElementById("app")!;
 let state: State | null = null;
 let loadError: string | null = null;
 let customTopic = false;
+/** Mobile nav: open or closed. Closed on every navigation. */
+let menuOpen = false;
 /** Amber's mainnet topic, read and verified alongside the testnet one. null until read. */
 let mainnet: { entries: Entry[]; report: Report } | null = null;
 let mainnetError: string | null = null;
@@ -160,11 +162,18 @@ function topNav(): HTMLElement {
       h("span", {}, "Amber"),
     ),
     h(
+      "button",
+      { type: "button", class: "menu-toggle", id: "menu-toggle", "aria-expanded": String(menuOpen), "aria-controls": "topnav-links", "aria-label": menuOpen ? "Close menu" : "Open menu" },
+      h("span", { class: "bar", "aria-hidden": "true" }),
+      h("span", { class: "bar", "aria-hidden": "true" }),
+      h("span", { class: "bar", "aria-hidden": "true" }),
+    ),
+    h(
       "div",
-      { class: "topnav-links" },
+      { class: `topnav-links${menuOpen ? " open" : ""}`, id: "topnav-links" },
       h(
         "span",
-        { class: `net-pill${state?.network === "mainnet" ? " mainnet" : ""}`, title: customTopic ? "You opened another topic with ?topic=." : "The receipts this page reads are on Hedera testnet. The mainnet vault and topic are set up; see Proof." },
+        { class: `net-pill${state?.network === "mainnet" ? " mainnet" : ""}`, title: customTopic ? "You opened another topic with ?topic=." : "Amber writes its receipts to one HCS topic on mainnet and one on testnet; this page reads and verifies both." },
         h("span", { class: "dot", "aria-hidden": "true" }),
         customTopic
           ? `Your topic on Hedera ${state?.network ?? "testnet"}`
@@ -539,11 +548,11 @@ function liveProof(): HTMLElement {
   const intro = h(
     "p",
     { class: "section-lead" },
-    "The latest receipts on the agent's topic, read just now from the public mirror node. " +
-      "Press Verify to recompute every hash, signature and chain link in your browser.",
+    "The latest receipts on the testnet topic, where the agent has run longest, read just now from the public mirror node " +
+      "and verified in your browser: every hash, signature and chain link.",
   );
   const wrap = (...body: Child[]) =>
-    h("section", { class: "band live", id: "live" }, h("h2", { class: "section-title" }, "Live proof"), intro, ...body);
+    h("section", { class: "band live", id: "live" }, h("h2", { class: "section-title" }, "On Hedera testnet: the latest receipts"), intro, ...body);
 
   if (!state) {
     return wrap(
@@ -631,21 +640,39 @@ function liveStats(): HTMLElement {
   if (!s) {
     return h("section", { class: "stats", "aria-busy": "true" }, stat("...", "receipts on HCS"), stat("...", "decisions by Claude"), stat("...", "verified in your browser"), stat("...", "swaps executed"), stat("...", "refused by the policy"));
   }
-  const receipts = s.entries.filter((e) => e.receipt);
-  const model = receipts.filter((e) => modelLabel(e.receipt!) && e.receipt!.record.decision.outcome !== "SIGNED").length;
-  const signed = receipts.filter((e) => e.receipt!.record.decision.outcome === "SIGNED").length;
+  // Both networks, counted the same way. Mainnet is added only once its topic has been read.
+  const main = !s.custom && mainnet ? mainnet : null;
+  const all = [...s.entries, ...(main?.entries ?? [])].filter((e) => e.receipt);
+  const model = all.filter((e) => modelLabel(e.receipt!) && e.receipt!.record.decision.outcome !== "SIGNED").length;
+  const signed = all.filter((e) => e.receipt!.record.decision.outcome === "SIGNED").length;
   // Self-test receipts (labeled selftest) exercised the DENY path before the agent ran; they are not refusals.
-  const denied = receipts.filter((e) => e.receipt!.record.decision.outcome === "DENY" && !(e.receipt!.record.labels ?? []).includes("selftest")).length;
+  const deniedEntries = s.entries.filter((e) => e.receipt?.record.decision.outcome === "DENY" && !(e.receipt.record.labels ?? []).includes("selftest"));
   const r = s.report;
-  const passed = r ? [...r.checks.values()].filter((c) => c.ok).length : 0;
+  const checks = [...(r?.checks.values() ?? []), ...(main?.report.checks.values() ?? [])];
+  const passed = checks.filter((c) => c.ok).length;
+  const allOk = !!r && r.ok && (!main || main.report.ok);
+  const split = (t: number, m: number) => (main ? ` (${t} testnet + ${m} mainnet)` : " on testnet");
+  const tCount = (f: (e: Entry) => boolean) => s.entries.filter((e) => e.receipt && f(e)).length;
+  const mCount = (f: (e: Entry) => boolean) => (main?.entries ?? []).filter((e) => e.receipt && f(e)).length;
+  const isModelDecision = (e: Entry) => !!modelLabel(e.receipt!) && e.receipt!.record.decision.outcome !== "SIGNED";
   return h(
     "section",
     { class: "stats" },
-    stat(String(receipts.length), "signed receipts on HCS testnet"),
-    stat(String(model), "testnet decisions by Claude Opus 5.5"),
-    stat(r ? `${passed}/${receipts.length}` : "...", "verified in your browser", r ? (r.ok ? "good" : "bad") : ""),
-    stat(String(signed), "swaps executed on Hedera"),
-    stat(String(denied), "refused by the policy"),
+    stat(String(all.length), `signed receipts on HCS${split(tCount(() => true), mCount(() => true))}`),
+    stat(String(model), `decisions by Claude Opus 5.5${split(tCount(isModelDecision), mCount(isModelDecision))}`),
+    stat(r ? `${passed}/${all.length}` : "...", "verified in your browser just now", r ? (allOk ? "good" : "bad") : ""),
+    stat(String(signed), "swaps executed on Hedera (testnet)"),
+    h(
+      "div",
+      { class: "stat" },
+      h("span", { class: "stat-value" }, String(deniedEntries.length)),
+      h(
+        "span",
+        { class: "stat-label" },
+        "refused by the policy",
+        ...deniedEntries.flatMap((e, i) => [i ? ", " : ": ", h("a", { href: `#/r/${e.sequence}` }, `#${e.sequence}`)]),
+      ),
+    ),
   );
 }
 
@@ -701,7 +728,8 @@ function proofSection(full: boolean): HTMLElement {
   const proofs = allProofs();
   startProofChecks(proofs);
   const confirmed = proofs.filter((p) => { const r = proofResults.get(p.mirror); return r && r !== "pending"; }).length;
-  const shown = full ? proofs : proofs.slice(0, 6);
+  // The home page shows both networks: three mainnet proofs, then three testnet ones.
+  const shown = full ? proofs : [...proofs.filter((p) => p.network === "mainnet").slice(0, 3), ...proofs.filter((p) => p.network === "testnet").slice(0, 3)];
   return h(
     "section",
     { class: "band proofs", id: "proof" },
@@ -711,7 +739,7 @@ function proofSection(full: boolean): HTMLElement {
       { class: "section-lead" },
       "Each claim below links to the public Hedera record that proves it. This page fetched every one from the " +
         `mirror node just now and checked it: ${confirmed} of ${proofs.length} confirmed. ` +
-        "Most receipts are on testnet; on mainnet the agent has made its first decisions and no trade yet.",
+        "Amber runs on both networks: mainnet holds its first decisions by Claude and the 2-of-2 vault, testnet holds the longer run, the executed swaps and the approval proofs.",
     ),
     h("ol", { class: "proof-list" }, ...shown.map(proofRow)),
     full ? null : h("p", { class: "more" }, h("a", { href: "#/proof" }, `All ${proofs.length} proofs, testnet and mainnet ->`)),
@@ -1174,6 +1202,10 @@ function render(): void {
     view = route.view === "decisions" ? listView() : detailView(route.sequence);
   }
   app.replaceChildren(topNav(), view, siteFooter(topicLink()));
+  document.getElementById("menu-toggle")?.addEventListener("click", () => {
+    menuOpen = !menuOpen;
+    render();
+  });
   for (const id of ["verify-all", "verify-one"]) {
     document.getElementById(id)?.addEventListener("click", runVerify);
   }
@@ -1185,6 +1217,7 @@ function render(): void {
 }
 
 window.addEventListener("hashchange", () => {
+  menuOpen = false;
   render();
   window.scrollTo(0, 0);
 });
