@@ -352,8 +352,7 @@ and an approver, and `loop -- --mainnet --dry-run` rehearses a run without signi
 
 ## After the hackathon
 
-- A network switch on the decisions page (today mainnet opens with `?topic=...&network=mainnet`).
-- Run the live model on mainnet within the 2 USD cap, every swap approved by a human.
+- Grade each skipped purchase against the price that followed, so the page shows whether the model was right to skip.
 - More than one approver (for example 2-of-3) using the same KeyList mechanism.
 - The same pattern (a deterministic policy before signing, a vault the network enforces, a signed
   receipt for every outcome) can guard any backend or app that moves money, not only an AI agent.
