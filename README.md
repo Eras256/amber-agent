@@ -30,15 +30,18 @@ Three things set it apart:
 > self-tests or **scripted** proposals, labeled as such.
 
 - Decisions page: [amberagent.vercel.app](https://amberagent.vercel.app). Read-only: it
-  reads the testnet topic from the public mirror node and re-checks every receipt's hash,
-  signature, chain and approvals in your browser as soon as it loads. No wallet, no keys.
+  reads the mainnet and testnet topics from the public mirror node and re-checks every receipt's
+  hash, signature, chain and approvals in your browser as soon as it loads. No wallet, no keys.
 - Proof page: [amberagent.vercel.app/#/proof](https://amberagent.vercel.app/#/proof). Every
   on-chain claim in this README, testnet and mainnet, with its mirror node record, fetched and
   checked in your browser. The same list is in [Verify it yourself](#verify-it-yourself).
 - Network: most receipts are on **Hedera testnet**. On **mainnet**, Claude Opus 5.5 made its first three
   decisions on 6 Dec 2026 (all holds, [receipts on the mirror node](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages));
   no mainnet trade yet (see [Mainnet](#mainnet)).
-- Receipts topic (testnet): [0.0.11718389](https://hashscan.io/testnet/topic/0.0.11718389).
+- Receipts topics: testnet [0.0.11718389](https://hashscan.io/testnet/topic/0.0.11718389), mainnet
+  [0.0.10977539](https://hashscan.io/mainnet/topic/0.0.10977539).
+- For AI reviewers: [llms.txt](./llms.txt) in this repo, also served at
+  [amberagent.vercel.app/llms.txt](https://amberagent.vercel.app/llms.txt). Plain text, every link.
 
 ## For judges: check it and try it in 5 minutes
 
@@ -81,11 +84,13 @@ Nothing here needs a wallet or an account until step 5.
 
 ## For AI reviewers
 
-The same facts as this README, in plain text with every link, are at
-[amberagent.vercel.app/llms.txt](https://amberagent.vercel.app/llms.txt). It lists where the receipts
-are on mainnet and testnet, what they show (including what they do not show), the approval proofs,
-and the five steps to verify a receipt without our page: canonical JSON, SHA-256, the signed
-statement, the EIP-191 signer, and the `prev` chain.
+[llms.txt](./llms.txt) (also at [amberagent.vercel.app/llms.txt](https://amberagent.vercel.app/llms.txt))
+has the same facts as this README in plain text, with every mirror node link: what the project is
+and what is different, where the receipts are on mainnet and testnet and what they show, **what
+they do not show**, the approval proofs, the policy limits, the five steps to verify a receipt
+without our page (canonical JSON, SHA-256, the signed statement, the EIP-191 signer, the `prev`
+chain), how to run it yourself, and how AI was used. Every fact in it was read from the mirror
+node on 6 Dec 2026.
 
 ## If the agent key is stolen
 

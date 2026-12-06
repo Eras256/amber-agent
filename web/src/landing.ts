@@ -158,7 +158,11 @@ export function siteFooter(topicLink: Child): HTMLElement {
       { class: "footer-links" },
       ext(REPO_URL, "GitHub"),
       topicLink,
+      ext("https://hashscan.io/mainnet/topic/0.0.10977539", "Mainnet topic 0.0.10977539 on HashScan"),
       h("a", { href: "#/decisions" }, "All decisions"),
+      h("a", { href: "#/proof" }, "Proof"),
+      h("a", { href: "/llms.txt" }, "For AI reviewers (llms.txt)"),
+      ext(`${REPO_URL}/blob/main/AI_USAGE.md`, "How AI was used"),
     ),
     h("p", {}, "Experimental; trades only its own team funds; not financial advice."),
     h(
