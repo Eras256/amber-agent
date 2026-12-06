@@ -1,27 +1,33 @@
 # Amber
 
-**The model proposes, the policy decides, HCS proves it.**
+**An agent that knows what it doesn't need to know.**
 
-Amber is an AI agent that trades only its own team funds on Hedera. A language model proposes a
-swap or a hold. A deterministic policy decides ALLOWED, WAIT or DENY before anything is signed.
-Every decision is written to the Hedera Consensus Service (HCS) as a signed, chained,
-tamper-evident receipt.
+Amber is an AI agent that trades only its own team funds on Hedera. Before every trade, the model
+(Claude Opus 5.5) decides whether paying for an extra quote could change its mind, writes down
+what would, and only then proposes a swap or a hold. A deterministic policy decides ALLOWED, WAIT
+or DENY before anything is signed. Every decision is written to the Hedera Consensus Service (HCS)
+as a signed, chained, tamper-evident receipt.
 
-Two things set it apart:
+Three things set it apart:
 
+- **It decides what is worth knowing, and you can grade it.** With only free data, the model
+  decides whether an independent quote, paid over x402, could change its action. The receipt keeps
+  its reason, the sentence it wrote on what would change its mind, its proposal before and after
+  the quote, and whether the quote changed it. A fixed rule would buy whenever the market is
+  volatile; anyone can count how often the model disagreed, and whether it was right to.
 - **The network enforces the approval, not a contract we wrote.** The swap funds sit in a vault
   whose key is a 2-of-2 KeyList (agent + human approver). The agent can only schedule a swap
   (ScheduleCreate). Hedera runs it after the human signs (ScheduleSign). The swap itself goes
   through SaucerSwap's own router.
 - **Every decision is on HCS, including the ones we refused.** Denials, holds, malformed model
-  output and pending approvals get a receipt too, on a topic with no admin key, so the log cannot
+  output, pending approvals and the data it chose not to buy get a receipt too, on a topic with no admin key, so the log cannot
   be edited or deleted.
 
 > Status: built during ETHGlobal Agentic Markets (Dec 3-6, 2026). Planning documents were drafted
 > before the start; all code was written during the event. Running on Hedera testnet; the mainnet
-> vault is set up but has not run a swap yet (see [Mainnet](#mainnet)). Proposals in the published
-> receipts are **scripted** (labeled `scripted` in each one); the live model is wired in and tested
-> with mocks, and has not run against the network yet.
+> vault is set up but has not run a swap yet (see [Mainnet](#mainnet)). From receipt #41 on, the
+> decisions are made by **Claude Opus 5.5** (label `model:claude-opus-5-5`); receipts #1 to #39 are
+> self-tests or **scripted** proposals, labeled as such.
 
 - Decisions page: [amber-agent-ebon.vercel.app](https://amber-agent-ebon.vercel.app). Read-only: it
   reads the testnet topic from the public mirror node and re-checks every receipt's hash,
@@ -38,6 +44,43 @@ window ends it expires. The vault's key is visible on the mirror node: it is a t
 What a stolen agent key can still do: spend the HBAR held in the agent's own account, which pays
 fees and the small x402 data budget (about 5 HBAR on mainnet today). It cannot move the vault.
 
+## First live run with the model (6 Dec 2026)
+
+Receipts #41 to #77 on the testnet topic: 11 decisions by Claude Opus 5.5, 135 s apart,
+with the x402 data seller switched on.
+
+- The model was asked 11 times whether an extra quote was worth paying for. It bought it
+  0 times and skipped it 11 times. In all 11 of those skips the old volatility rule
+  would have paid: HBAR was in a full-strength downtrend in a volatile market, and the model judged
+  that one quote could not change its decision.
+- It proposed two swaps on its own, 1.5 HBAR into SAUCE each time, under the approval threshold; the policy
+  allowed them and they were executed: #56 then #59 ([transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978)), #74 then #77 ([transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505)).
+- The model did not buy the quote in this run, so no receipt shows the data changing a
+  decision yet. The purchase path itself (policy check, payment, settlement) is shown by the scripted
+  receipts #37 and #39.
+
+| # | Outcome | Proposal | Data decision (old rule) | The model's reason |
+| --- | --- | --- | --- | --- |
+| 41 | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party quote would not overturn a strong downtrend signal in a volatile regime, so it would not change the hold decision. |
+| 44 | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party quote would not overturn a strong downtrend signal in a volatile regime, so it is not worth the cost. |
+| 47 | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single independent HBAR/USD quote would not reverse a strength-1 downtrend in a volatile regime, so it is not worth the cost. |
+| 50 | HOLD | hold, confidence 0.8 | skip (rule: buy) | With a full-strength downtrend in a volatile regime, a single third-party quote is very unlikely to justify a swap, so it is not worth the cost. |
+| 53 | HOLD | hold, confidence 0.6 | skip (rule: buy) | A single third-party HBAR/USD quote would not overturn a strong downtrend in a volatile regime, so it is unlikely to change a hold and is not worth the cost. |
+| 56 | ALLOWED | swap 1.5 HBAR, confidence 0.6 | skip (rule: buy) | A single third-party spot quote would not overturn a full-strength downtrend built from 21 samples, so the cost is not justified. |
+| 59 | SIGNED | follow-up of #56: the swap was executed | | |
+| 62 | HOLD | hold, confidence 0.7 | skip (rule: buy) | A single third-party HBAR/USD quote would not overturn a strong downtrend signal in a volatile regime, so it is not worth the cost. |
+| 65 | HOLD | hold, confidence 0.75 | skip (rule: buy) | A single third-party quote would not overturn a full-strength downtrend in a volatile regime, so the cost is not justified. |
+| 68 | HOLD | hold, confidence 0.72 | skip (rule: buy) | A single third-party quote would not reverse a strength-1 downtrend in a volatile regime, so my hold would stand and the cost would be wasted. |
+| 71 | HOLD | hold, confidence 0.65 | skip (rule: buy) | A single third-party quote would not settle what the allowed token is or how it behaves, so the hold would stand whatever the quote shows. |
+| 74 | ALLOWED | swap 1.5 HBAR, confidence 0.55 | skip (rule: buy) | The quote could cost up to about 14% of this modest trade, and one spot price is unlikely to overturn a full-strength trend over 26 samples. |
+| 77 | SIGNED | follow-up of #74: the swap was executed | | |
+
+The forecast was the same kind on every decision (volatile market, downtrend at full strength),
+so this run does not show the model buying; it shows it declining to pay where the rule would have.
+
+Each receipt's page on the decisions page shows the same fields, and the counts at the top of the
+page are recomputed in the browser from the topic.
+
 ## Verify it yourself
 
 Every claim below is a public mirror node record. The JSON links need no account and no
@@ -52,6 +95,8 @@ JavaScript.
 | Same flow end to end with the real commands, on a vault that associated its token by co-signature | [schedule 0.0.11741343](https://testnet.mirrornode.hedera.com/api/v1/schedules/0.0.11741343), [vault 0.0.11741338](https://testnet.mirrornode.hedera.com/api/v1/accounts/0.0.11741338) | [HashScan](https://hashscan.io/testnet/schedule/0.0.11741343) |
 | A refusal is on the record | [topic messages](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages?limit=25), seq 9: `DENY`, "token 0.0.666666 is not in the allowlist"; seq 21: `DENY`, rate limit | decisions page |
 | A real swap after the policy said ALLOWED | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796334250-409489468): `CONTRACTCALL`, `SUCCESS` (receipts seq 17 and 19) | [HashScan](https://hashscan.io/testnet/transaction/1796334253.947785537) |
+| A decision by Claude Opus 5.5, with its data decision and reason inside the signed record | [topic messages](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages?sequencenumber=gte:41&limit=25): label `model:claude-opus-5-5`, `infoPurchase.decidedBy: "model"` | decisions page |
+| A swap the model proposed, executed | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978): `CONTRACTCALL`, `SUCCESS` (receipts #56 and #59) | |
 | A paid x402 data call to a seller that is not ours | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.7162784-1796336234-796925415): 1,000,000 tinybar from the agent `0.0.11718367` to `0.0.11716440` (receipts seq 37 and 39) | |
 | Mainnet vault: 2 of 2, token associated by co-signature | [account 0.0.10977540](https://mainnet.mirrornode.hedera.com/api/v1/accounts/0.0.10977540), [association](https://mainnet.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796494415-453848000): `TOKENASSOCIATE`, `SUCCESS` | [HashScan](https://hashscan.io/mainnet/account/0.0.10977540) |
 
@@ -68,9 +113,11 @@ execution happened at the approver's signature, not at creation.
    (public API). Testnet pool prices mean nothing, so the forecast always uses mainnet data.
 2. **Forecast** (deterministic): fast and slow EWMA trend with a strength score, and realized
    volatility of log returns.
-3. **Value of information**: when the market is volatile or the signal is ambiguous, the agent
-   buys a second data point over x402; when the trend is clear it skips the call. The purchase
-   goes through the policy first.
+3. **Value of information, decided by the model**: with only the free data, the model proposes and
+   says whether an independent quote, paid over x402, could change that proposal, why, and what the
+   quote would have to show. If it buys, the purchase goes through the policy first, and the model
+   proposes again with the quote. (Scripted runs keep a fixed rule: buy when the market is volatile
+   or the signal is ambiguous.)
 4. **Proposal**: the model proposes `swap` or `hold`. Its output is validated; bad output becomes a
    `MALFORMED` receipt, never a crash. Only validated numbers from the data seller reach the model.
 5. **Policy** (deterministic, no model): ALLOWED, WAIT or DENY.
@@ -152,7 +199,7 @@ Measured on the testnet topic: 19 receipts took 40 HCS messages (a receipt is 2 
 - **Testnet seq 35 is a wrong `EXPIRED`** for WAIT 27, which had already been approved and executed
   (seq 29 and 32). Cause: a loop state bug, fixed in #27. The topic is append-only, so the receipt
   stays; the decisions page flags it as a conflicting follow-up.
-- Published proposals are scripted (see Status).
+- Receipts #1 to #39 are scripted or self-tests (see Status).
 - No vault-mode receipt is on the testnet topic yet; the vault flow is shown by the schedules in
   the table above.
 
