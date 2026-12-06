@@ -1,0 +1,49 @@
+# Amber
+
+> An AI agent on Hedera that trades only its own team funds. Before every trade, Claude Opus 5.5 decides whether paying for an extra quote (over x402) could change its mind, writes down why and what would, then proposes a swap or a hold. A deterministic policy decides ALLOWED, WAIT or DENY. On mainnet every swap waits in a 2-of-2 KeyList vault until a human co-signs (Hedera scheduled transaction). Every decision is a signed, hash-chained receipt on the Hedera Consensus Service (HCS).
+
+Facts below were read from the public Hedera mirror node on 6 Dec 2026. Every link is plain JSON; no account and no JavaScript are needed.
+
+## Where the receipts are
+
+- Testnet receipts topic 0.0.11718389 (agent account 0.0.11718367): https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages?limit=100
+- Mainnet receipts topic 0.0.10977539 (agent account 0.0.10977533): https://mainnet-public.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages?limit=100
+- Receipts #1 to #39 on testnet are self-tests or scripted proposals (label "selftest" or "scripted"). From #41 on testnet, and every mainnet receipt, the proposal is a live call to Claude Opus 5.5 (label "model:claude-opus-5-5").
+- A receipt larger than one HCS message is split into chunks (chunk_info); join the base64 "message" fields of one initial_transaction_id in chunk order, then decode UTF-8 JSON.
+
+## What the receipts show (6 Dec 2026)
+
+- 21 decisions by Claude Opus 5.5: testnet #41 to #98 (18) and mainnet #1, #4, #7 (3).
+- In all 21, a fixed rule ("buy the quote when the market is volatile, or the trend is flat or weak") would have bought the quote; the model skipped it all 21 times and wrote its reason (decision.infoPurchase.reason, decidedBy "model", whatWouldChangeMyMind).
+- No receipt shows the model buying the quote, so none shows paid data changing a decision. The purchase path itself (policy check, x402 payment, settlement) is in scripted receipts #37 and #39.
+- Two swaps the model proposed were allowed and executed on testnet: #56 then #59 (https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978) and #74 then #77 (https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505). Both CONTRACTCALL, SUCCESS.
+- No swap has run on mainnet yet; the three mainnet decisions are holds.
+- Policy refusals on record: testnet #9 (token not on the allowlist) and #21 (rate limit), both from scripted proposals.
+
+## Network-enforced approval
+
+- Testnet vault 0.0.11740689, key is a threshold key 2 of 2 (agent + human): https://testnet.mirrornode.hedera.com/api/v1/accounts/0.0.11740689
+- Schedule 0.0.11740724: two signatures, executed_timestamp 1 ns after the human's ScheduleSign: https://testnet.mirrornode.hedera.com/api/v1/schedules/0.0.11740724
+- The scheduled swap: https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796450525-907412593?scheduled=true (CONTRACTCALL, SUCCESS, scheduled true)
+- Mainnet vault 0.0.10977540, same 2-of-2 key, SAUCE associated by co-signature: https://mainnet-public.mirrornode.hedera.com/api/v1/accounts/0.0.10977540
+- Paid x402 data call to a third-party seller: https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.7162784-1796336234-796925415 (1,000,000 tinybar to 0.0.11716440)
+
+## How to verify one receipt yourself
+
+A receipt is JSON: { version: "amber-decision-v1", network, record, content_sha256, agent: { alg: "eip191-secp256k1", key, signature, statement } }.
+
+1. content_sha256 must equal sha256 (hex, no 0x) of the canonical JSON of "record": object keys sorted recursively, no whitespace, keys with undefined values omitted.
+2. agent.statement must equal "amber-audit-v1:" + content_sha256.
+3. Recover the signer of agent.statement from agent.signature as an EIP-191 personal message (ethers verifyMessage); it must equal agent.key and record.intent.from.
+4. record.prev must equal content_sha256 of the previous receipt on the same topic (the first has no prev).
+5. Each HCS message must be paid by the agent account (payer_account_id).
+
+The page runs exactly these checks in the browser with the agent's own code (agent/src/receipt/receipt.ts).
+
+## Links
+
+- Live page (verifies both topics in the browser): https://amberagent.vercel.app
+- Every claim with its record, re-checked live: https://amberagent.vercel.app/#/proof
+- Code (Apache-2.0): https://github.com/Eras256/amber-agent
+- README "Verify it yourself" table: https://github.com/Eras256/amber-agent#verify-it-yourself
+- What AI wrote and what the team decided: https://github.com/Eras256/amber-agent/blob/main/AI_USAGE.md
