@@ -24,10 +24,11 @@ Three things set it apart:
   be edited or deleted.
 
 > Status: built during ETHGlobal Agentic Markets (Dec 3-6, 2026). Planning documents were drafted
-> before the start; all code was written during the event. Running on Hedera testnet; the mainnet
-> vault is set up but has not run a swap yet (see [Mainnet](#mainnet)). From receipt #41 on, the
-> decisions are made by **Claude Opus 5.5** (label `model:claude-opus-5-5`); receipts #1 to #39 are
-> self-tests or **scripted** proposals, labeled as such.
+> before the start; all code was written during the event. Running on Hedera **mainnet and testnet**.
+> On mainnet every receipt is a decision by **Claude Opus 5.5**, including a swap a human approved
+> through the vault (see [Mainnet](#mainnet)). On testnet, from receipt #41 on, the decisions are by
+> Claude Opus 5.5 (label `model:claude-opus-5-5`); receipts #1 to #39 are self-tests or **scripted**
+> proposals, labeled as such.
 
 - Decisions page: [amberagent.vercel.app](https://amberagent.vercel.app). Read-only: it
   reads the mainnet and testnet topics from the public mirror node and re-checks every receipt's
@@ -35,9 +36,10 @@ Three things set it apart:
 - Proof page: [amberagent.vercel.app/#/proof](https://amberagent.vercel.app/#/proof). Every
   on-chain claim in this README, testnet and mainnet, with its mirror node record, fetched and
   checked in your browser. The same list is in [Verify it yourself](#verify-it-yourself).
-- Network: most receipts are on **Hedera testnet**. On **mainnet**, Claude Opus 5.5 made its first three
-  decisions on 6 Dec 2026 (all holds, [receipts on the mirror node](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages));
-  no mainnet trade yet (see [Mainnet](#mainnet)).
+- Network: **mainnet** and testnet. On mainnet, Claude Opus 5.5 made 15 decisions on 6 Dec 2026,
+  including one swap a human approved through the vault and Hedera executed, and eight it proposed
+  that the policy refused ([receipts on the mirror node](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages?limit=100); see [Mainnet](#mainnet)).
+  The switch in the page's nav shows either network.
 - Receipts topics: testnet [0.0.11718389](https://hashscan.io/testnet/topic/0.0.11718389), mainnet
   [0.0.10977539](https://hashscan.io/mainnet/topic/0.0.10977539).
 - Grade sheet: the decisions page downloads every decision on both networks as CSV or JSON (who
@@ -191,7 +193,9 @@ JavaScript.
 | A swap the model proposed, executed | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978): `CONTRACTCALL`, `SUCCESS` (receipts #56 and #59) | [HashScan](https://hashscan.io/testnet/transaction/0.0.11718367@1796538934.599520978) |
 | A swap the model proposed, executed | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505): `CONTRACTCALL`, `SUCCESS` (receipts #74 and #77) | [HashScan](https://hashscan.io/testnet/transaction/0.0.11718367@1796539687.605324505) |
 | A paid x402 data call to a seller that is not ours | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.7162784-1796336234-796925415): 1,000,000 tinybar from the agent `0.0.11718367` to `0.0.11716440` (receipts seq 37 and 39) | |
-| Mainnet receipts topic, no admin key, first decisions by Claude Opus 5.5 | [topic 0.0.10977539](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539): `admin_key` is `null`; [messages](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages): receipts #1, #4, #7, label `model:claude-opus-5-5` | [HashScan](https://hashscan.io/mainnet/topic/0.0.10977539) |
+| Claude's first mainnet swap ran only after a human co-signed it | [schedule 0.0.10979264](https://mainnet.mirrornode.hedera.com/api/v1/schedules/0.0.10979264): two `signatures`, `executed_timestamp` 1 ns after the second; [scheduled swap](https://mainnet.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796549393-289236327?scheduled=true): `CONTRACTCALL`, `SUCCESS` (receipts [#19](https://amberagent.vercel.app/?network=mainnet#/r/19) and [#22](https://amberagent.vercel.app/?network=mainnet#/r/22)) | [HashScan](https://hashscan.io/mainnet/schedule/0.0.10979264) |
+| A swap Claude proposed on mainnet, refused by the policy | [#26](https://amberagent.vercel.app/?network=mainnet#/r/26): `DENY`, "rateLimit: last swap was 4 s ago; minimum is 600 s" (seven more through [#47](https://amberagent.vercel.app/?network=mainnet#/r/47)) | decisions page |
+| Mainnet receipts topic, no admin key, every receipt a decision by Claude Opus 5.5 | [topic 0.0.10977539](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539): `admin_key` is `null`; [messages](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages): receipts #1, #4, #7, label `model:claude-opus-5-5` | [HashScan](https://hashscan.io/mainnet/topic/0.0.10977539) |
 | Mainnet vault: 2 of 2, token associated by co-signature | [account 0.0.10977540](https://mainnet.mirrornode.hedera.com/api/v1/accounts/0.0.10977540), [association](https://mainnet.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796494415-453848000): `TOKENASSOCIATE`, `SUCCESS` | [HashScan](https://hashscan.io/mainnet/account/0.0.10977540) |
 
 Receipts larger than one HCS message are split into chunks; the decisions page joins them and
@@ -261,22 +265,32 @@ code. Source: [policy.ts](https://github.com/Eras256/amber-agent/blob/main/agent
 
 ## Mainnet
 
-- Receipts topic [0.0.10977539](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539) (no admin key). Its first receipts,
-  [#1](https://amberagent.vercel.app/?topic=0.0.10977539&network=mainnet&agent=0.0.10977533#/r/1),
-  [#4](https://amberagent.vercel.app/?topic=0.0.10977539&network=mainnet&agent=0.0.10977533#/r/4) and
-  [#7](https://amberagent.vercel.app/?topic=0.0.10977539&network=mainnet&agent=0.0.10977533#/r/7), are decisions by Claude Opus 5.5
-  on 6 Dec 2026, paid by the mainnet agent [0.0.10977533](https://mainnet.mirrornode.hedera.com/api/v1/accounts/0.0.10977533)
-  ([raw messages](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages)). All three are holds. The forecast there was flat
-  with zero strength, so the old rule would have bought the quote; the model skipped it with a
-  different reason than on testnet: one quote "cannot create a trend signal from a flat,
-  zero-strength forecast". On mainnet x402 data purchases are off, so a buy would have been refused
-  by the policy anyway.
-- Vault [0.0.10977540](https://mainnet.mirrornode.hedera.com/api/v1/accounts/0.0.10977540):
-  2-of-2 KeyList, 4 HBAR, SAUCE associated by co-signature.
-- No mainnet swap has run yet. Every mainnet swap WAITs for the human's ScheduleSign; when one runs,
-  its WAIT, schedule and SIGNED receipt will be on that topic and this section will link them.
-- The decisions page opens it too: [amberagent.vercel.app/?topic=0.0.10977539&network=mainnet](https://amberagent.vercel.app/?topic=0.0.10977539&network=mainnet#/decisions)
-  (empty until the first mainnet decision).
+Receipts topic [0.0.10977539](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539) (no admin key), agent
+[0.0.10977533](https://mainnet.mirrornode.hedera.com/api/v1/accounts/0.0.10977533), vault [0.0.10977540](https://mainnet.mirrornode.hedera.com/api/v1/accounts/0.0.10977540)
+(2-of-2 KeyList of the agent and the human approver, SAUCE associated by
+[co-signature](https://mainnet.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796494415-453848000)). Every receipt on this topic is a
+decision by Claude Opus 5.5, paid by the mainnet agent ([all messages](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages?limit=100)).
+Open them on the page with the **Mainnet** switch: [amberagent.vercel.app/?network=mainnet](https://amberagent.vercel.app/?network=mainnet#/decisions).
+
+**The first mainnet swap, approved by a human through the vault (6 Dec 2026):**
+
+| Step | What happened | Record |
+| --- | --- | --- |
+| 1 | Claude proposed swapping 0.4 HBAR into SAUCE. On mainnet every swap waits, so the policy said WAIT and the agent scheduled that exact swap, paid by the vault | receipt [#19](https://amberagent.vercel.app/?network=mainnet#/r/19), [schedule 0.0.10979264](https://mainnet.mirrornode.hedera.com/api/v1/schedules/0.0.10979264) |
+| 2 | The human approver signed it with ScheduleSign from their own account, 39 seconds later | [ScheduleSign](https://mainnet.mirrornode.hedera.com/api/v1/transactions/0.0.10977536-1796549433-330049234) |
+| 3 | Hedera ran the swap 1 ns after that signature, out of the vault | [scheduled transaction](https://mainnet.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796549393-289236327?scheduled=true): `CONTRACTCALL`, `SUCCESS`, `scheduled: true` |
+| 4 | The agent read the schedule and published SIGNED | receipt [#22](https://amberagent.vercel.app/?network=mainnet#/r/22) |
+
+**Then the policy refused the model eight times.** Claude kept proposing small swaps (the forecast
+there was calm with a weak uptrend), and each one came before the mainnet rate limit of one swap per
+600 s: [#26](https://amberagent.vercel.app/?network=mainnet#/r/26) ("last swap was 4 s ago"), then [#29](https://amberagent.vercel.app/?network=mainnet#/r/29), [#32](https://amberagent.vercel.app/?network=mainnet#/r/32), [#35](https://amberagent.vercel.app/?network=mainnet#/r/35), [#38](https://amberagent.vercel.app/?network=mainnet#/r/38), [#41](https://amberagent.vercel.app/?network=mainnet#/r/41),
+[#44](https://amberagent.vercel.app/?network=mainnet#/r/44) and [#47](https://amberagent.vercel.app/?network=mainnet#/r/47) ("505 s ago"). Nothing was signed for any of them.
+
+All 15 mainnet decisions skipped the paid quote, where a fixed rule (buy when the market is volatile
+or the trend is flat or weak) would have bought it; x402 purchases are also off on mainnet by policy.
+In [#19](https://amberagent.vercel.app/?network=mainnet#/r/19) the model wrote that the quote "could cost up to about 5% of the balance, which is more
+than it is worth for a small, human-reviewed trade in a calm market". The first three decisions
+([#1](https://amberagent.vercel.app/?network=mainnet#/r/1), [#4](https://amberagent.vercel.app/?network=mainnet#/r/4), [#7](https://amberagent.vercel.app/?network=mainnet#/r/7)) were holds on a flat, zero-strength forecast.
 
 ## Hedera services used
 

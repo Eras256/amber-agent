@@ -67,6 +67,19 @@ const M = MIRROR_API.mainnet;
 
 export const FIXED_PROOFS: Proof[] = [
   {
+    network: "mainnet",
+    claim: "On mainnet, Claude's first swap ran only when a human co-signed it, 39 seconds after it was proposed",
+    lookFor: "schedule 0.0.10979264: two signatures; executed_timestamp 1 ns after the second (the human's ScheduleSign)",
+    mirror: `${M}/schedules/0.0.10979264`,
+    explorer: hashscan("mainnet", "schedule", "0.0.10979264"),
+    receipts: [19, 22],
+    check: (j) => {
+      const o = obj(j);
+      const sigs = (o.signatures as unknown[] | undefined) ?? [];
+      return sigs.length === 2 && o.executed_timestamp ? "2 signatures, executed" : null;
+    },
+  },
+  {
     network: "testnet",
     claim: "Claude's swap ran only when a human co-signed, 2.5 minutes after it was proposed",
     lookFor: "schedule 0.0.11759639: two signatures; executed_timestamp 1 ns after the second (the human's ScheduleSign)",

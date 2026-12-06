@@ -39,17 +39,20 @@ Testnet, 48 receipts: HOLD 24, ALLOWED 8, SIGNED 7, DENY 4, WAIT 3, EXPIRED 1, M
 - A WAIT that a human approved and that executed: WAIT #27, approval #29, SIGNED #32.
 - A MALFORMED receipt (#13): the proposal could not be parsed; recorded, nothing executed.
 
-Mainnet, 3 receipts: #1, #4, #7, all HOLD, all by Claude Opus 5.5, all paid by the mainnet agent 0.0.10977533.
+Mainnet, 16 receipts, all by Claude Opus 5.5, all paid by the mainnet agent 0.0.10977533: HOLD 6, DENY 8, WAIT 1, SIGNED 1.
+- The first mainnet swap, approved by a human through the 2-of-2 vault 0.0.10977540: Claude proposed 0.4 HBAR into SAUCE (WAIT #19, schedule 0.0.10979264: https://mainnet-public.mirrornode.hedera.com/api/v1/schedules/0.0.10979264); the human approver signed with ScheduleSign 39 seconds later (https://mainnet-public.mirrornode.hedera.com/api/v1/transactions/0.0.10977536-1796549433-330049234); Hedera ran it 1 ns after that signature (https://mainnet-public.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796549393-289236327?scheduled=true, CONTRACTCALL, SUCCESS, scheduled true); SIGNED #22.
+- Then Claude proposed eight more small swaps and the policy refused each one, all before the mainnet rate limit of one swap per 600 s: DENY #26 ("last swap was 4 s ago"), #29, #32, #35, #38, #41, #44, #47 ("505 s ago"). Nothing was signed for them.
+- Mainnet receipt pages: https://amberagent.vercel.app/?network=mainnet#/r/<sequence>
 
-Across both networks: 29 decisions by Claude Opus 5.5. In all 29 the fixed rule would have bought the quote (testnet: volatile market, full-strength downtrend; mainnet: flat, zero-strength trend). The model skipped it all 29 times and gave a reason each time; on mainnet it gave a different argument than on testnet ("a single quote cannot create a trend signal from a flat, zero-strength forecast").
+Across both networks: 41 decisions by Claude Opus 5.5 (26 testnet, 15 mainnet). In all 41 the fixed rule would have bought the quote (testnet: volatile market, full-strength downtrend; mainnet: calm market with a flat or weak trend). The model skipped it all 41 times and gave a reason each time; on mainnet it argued differently, for example that the quote "could cost up to about 5% of the balance, which is more than it is worth for a small, human-reviewed trade in a calm market".
 
-Verification: the live page re-checks every receipt on both topics (51 on 6 Dec 2026: hash, signature, chain link, payer) and every on-chain claim on the proof page, in the browser.
+Verification: the live page re-checks every receipt on both topics (64 on 6 Dec 2026, 48 testnet and 16 mainnet: hash, signature, chain link, payer) and every on-chain claim on the proof page, in the browser.
 
 ## What the receipts do not show
 
 - No receipt shows the model buying the quote, so none shows paid data changing a decision. The purchase path itself (policy check, x402 payment, settlement) is in scripted receipts #37 and #39, and the payment is on chain: https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.7162784-1796336234-796925415 (1,000,000 tinybar from the agent to the third-party seller 0.0.11716440).
-- No model decision was a DENY: the model never proposed anything the policy had to refuse. The DENY receipts are on scripted proposals.
-- No swap has run on mainnet yet. On mainnet, x402 data purchases are off by policy.
+- On testnet no model decision was a DENY; the testnet DENY receipts (#9, #21) are on scripted proposals. The model's refusals are on mainnet (#26 to #47, rate limit).
+- On mainnet, x402 data purchases are off by policy, so the paid-quote path is shown only on testnet (scripted #37, #39).
 - The two earlier testnet vault proof runs (schedules 0.0.11740724 and 0.0.11741343) used a throwaway approver key that signed about one second after the schedule was created; they show that execution happens at the approver's signature. The human approval of a model's swap is the later run above (#122, #125).
 - Testnet #35 is a wrong EXPIRED for WAIT #27, which had already been approved and executed (#29, #32). Cause: a loop state bug, fixed in https://github.com/Eras256/amber-agent/pull/27. The topic is append-only, so the receipt stays; the page flags it as a conflicting follow-up.
 
