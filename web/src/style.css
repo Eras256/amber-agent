@@ -33,7 +33,7 @@ code { font-family: ui-monospace, "JetBrains Mono", Menlo, monospace; font-size:
 .topnav-links a { color: var(--ink); text-decoration: none; }
 .topnav-links a:hover { color: #a35f00; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; color: var(--ink); text-decoration: none; }
-.logo { width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle at 35% 32%, #ffd27a 0 22%, var(--amber) 23% 100%); box-shadow: 0 0 0 3px var(--amber-soft); }
+.logo { width: 22px; height: 30px; display: block; filter: drop-shadow(0 2px 4px rgba(110, 50, 0, 0.3)); }
 .page { padding-top: 24px; }
 .page-title { font-size: 28px; margin: 0 0 6px; }
 .source-block { margin-bottom: 8px; }
@@ -247,6 +247,7 @@ td.outcome .tag { margin-left: 6px; }
   .proof .check { grid-column: 1; }
   .topnav { flex-wrap: wrap; }
   .topnav-links { gap: 12px; flex-wrap: wrap; font-size: 14px; }
+  .topnav-links .net-pill { order: 2; }
   .hero::before { display: none; }
 }
 
