@@ -120,6 +120,15 @@ export const FIXED_PROOFS: Proof[] = [
   },
   {
     network: "testnet",
+    claim: "A refusal is on the record: the policy denied a token that is not on its allowlist (a scripted proposal, labeled as such)",
+    lookFor: "message #9 on the testnet topic; the decoded receipt says DENY, allowSwapOut",
+    mirror: `${T}/topics/0.0.11718389/messages/9`,
+    explorer: null,
+    receipts: [9, 21],
+    check: (j) => (obj(j).sequence_number === 9 && obj(j).payer_account_id === "0.0.11718367" ? "message #9, paid by the agent" : null),
+  },
+  {
+    network: "testnet",
     claim: "A real swap through SaucerSwap after the policy said ALLOWED",
     lookFor: "CONTRACTCALL, SUCCESS",
     mirror: `${T}/transactions/0.0.11718367-1796334250-409489468`,
@@ -137,6 +146,18 @@ export const FIXED_PROOFS: Proof[] = [
     check: txCheck("CRYPTOTRANSFER", (tx) =>
       ((tx.transfers as unknown[] | undefined) ?? []).some((t) => obj(t).account === "0.0.11716440" && obj(t).amount === 1000000),
     ),
+  },
+  {
+    network: "mainnet",
+    claim: "Decisions by Claude Opus 5.5 on mainnet, written as signed receipts by the mainnet agent",
+    lookFor: "messages on topic 0.0.10977539, each paid by 0.0.10977533 (payer_account_id)",
+    mirror: `${M}/topics/0.0.10977539/messages?limit=100`,
+    explorer: hashscan("mainnet", "topic", "0.0.10977539"),
+    check: (j) => {
+      const ms = ((obj(j).messages as unknown[] | undefined) ?? []).map(obj);
+      if (!ms.length || !ms.every((m) => m.payer_account_id === "0.0.10977533")) return null;
+      return `${ms.length} HCS messages, all paid by the mainnet agent`;
+    },
   },
   {
     network: "mainnet",

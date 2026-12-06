@@ -137,12 +137,13 @@ export function whyItMatters(): HTMLElement {
       card(
         "Approval that Hedera enforces",
         "A 2-of-2 key list and a scheduled transaction, with no contract of ours: with the agent key alone a " +
-          "trade can be scheduled but not executed. Proven on testnet with schedule 0.0.11740724.",
+          "trade can be scheduled but not executed. The mainnet vault 0.0.10977540 uses the same key; the flow is " +
+          "proven on testnet with schedule 0.0.11740724, and on mainnet every swap must wait for it.",
       ),
       card(
         "Verify it in your browser",
-        "This page has no server. It reads the topic from the public mirror node and recomputes every hash, " +
-          "signature, chain link and count locally.",
+        "This page has no server. It reads the mainnet and testnet topics from the public mirror node and " +
+          "recomputes every hash, signature, chain link and count locally.",
       ),
     ),
   );
