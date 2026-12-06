@@ -25,7 +25,7 @@ export function hero(mainnetLive = false, art: HTMLElement | null = null): HTMLE
     h(
       "p",
       { class: "lead" },
-      "Before every trade, Amber decides whether paying for an extra quote could change its mind, " +
+      "Before every trade, Amber decides whether paying for an extra quote over x402 could change its mind, " +
         "writes down what would, and only then proposes. Every choice, including the data it chose not to buy " +
         "and the trades it was refused, is a signed receipt on Hedera that anyone can check and count.",
     ),
@@ -131,8 +131,8 @@ export function whyItMatters(): HTMLElement {
       { class: "why why-2" },
       card(
         "Guardrails ask how much. Amber also asks whether.",
-        "Spending limits stop an agent from overspending. Amber first decides if a payment for information is " +
-          "worth making at all, and the receipt shows whether that data changed the decision.",
+        "Spending limits stop an agent from overspending. Amber first decides if an x402 payment for information " +
+          "is worth making at all, and the receipt shows whether that data changed the decision.",
       ),
       card(
         "You can grade it, not only audit it",

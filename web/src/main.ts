@@ -331,7 +331,7 @@ function dataPanel(): HTMLElement | null {
     h(
       "p",
       {},
-      `In ${plural(st.decided, "decision", "decisions")}${withMainnet ? ` (${dataStats(state!.entries).decided} testnet + ${dataStats(mainnet!.entries).decided} mainnet)` : ""} the model chose whether an extra quote was worth paying for, before seeing it. `,
+      `In ${plural(st.decided, "decision", "decisions")}${withMainnet ? ` (${dataStats(state!.entries).decided} testnet + ${dataStats(mainnet!.entries).decided} mainnet)` : ""} the model chose whether an extra quote, sold over x402, was worth buying, before seeing it. `,
       st.bought
         ? `It bought ${plural(st.bought, "time", "times")}, spending ${formatTinybar(st.spentTinybar)}, and the quote changed its proposal in ${st.changed} of ${st.bought}. `
         : "It has not bought yet. ",
@@ -398,10 +398,10 @@ function runExport(kind: string): void {
 }
 
 function dataText(v: DataView): string {
-  if (v.choice === "skipped") return `Paid data: skipped by the model${v.rule === "buy" ? " (the old rule would have paid)" : ""}`;
-  if (v.choice === "not bought") return "Paid data: wanted by the model, not bought (refused or failed)";
+  if (v.choice === "skipped") return `x402 quote: skipped by the model${v.rule === "buy" ? " (a fixed rule would have paid)" : ""}`;
+  if (v.choice === "not bought") return "x402 quote: wanted by the model, not bought (refused or failed)";
   const change = v.changed === true ? "it changed the proposal" : v.changed === false ? "same proposal after it" : "no second proposal";
-  return `Paid data: bought by the model, ${change}`;
+  return `x402 quote: bought by the model, ${change}`;
 }
 
 function txLink(tx: string): HTMLElement {
@@ -802,9 +802,12 @@ function latestThinking(): HTMLElement {
         : h("p", { class: "muted loading" }, "Reading the topic from the mirror node..."),
     );
   }
-  // A SIGNED receipt is the execution of an earlier decision: show the decision itself.
-  const last = [...state.entries].reverse().find((e) => e.receipt && e.receipt.record.decision.outcome !== "SIGNED" && dataView(e.receipt));
-  if (!last) return wrap(h("p", { class: "muted" }, "No decision by the model on this topic yet."), dataPanel());
+  // The newest decision by the model on either network. A SIGNED receipt is the execution of an
+  // earlier decision, so the decision itself is shown.
+  const candidates = usableBoth().filter((x) => x.e.receipt!.record.decision.outcome !== "SIGNED" && dataView(x.e.receipt!));
+  const newest = candidates.sort((a, b) => Number(b.e.consensusTimestamp) - Number(a.e.consensusTimestamp))[0];
+  if (!newest) return wrap(h("p", { class: "muted" }, "No decision by the model on this topic yet."), dataPanel());
+  const last = newest.e;
   const r = last.receipt!;
   const v = dataView(r)!;
   const p = (r.record.decision.proposal ?? {}) as Record<string, unknown>;
@@ -820,7 +823,8 @@ function latestThinking(): HTMLElement {
         { class: "thinking-head" },
         badge(r.record.decision.outcome),
         " ",
-        h("a", { href: `#/r/${last.sequence}` }, `Receipt #${last.sequence}`),
+        h("span", { class: `net net-${newest.network}` }, newest.network),
+        h("a", { href: receiptHref(newest.network, last.sequence) }, `Receipt #${last.sequence}`),
         h("span", { class: "muted" }, ` - ${formatTime(last.consensusTimestamp)} - ${String(p.model ?? "")}`),
       ),
       quote(v.choice === "bought" ? "Why it bought the quote" : v.choice === "skipped" ? "Why it did not buy the quote" : "Why it wanted the quote", v.why),
@@ -830,7 +834,7 @@ function latestThinking(): HTMLElement {
         { class: "thinking-meta" },
         `Proposal: ${action}`,
         typeof p.confidence === "number" ? `, confidence ${p.confidence}` : "",
-        v.rule === "buy" && v.choice === "skipped" ? ". A fixed volatility rule would have paid for the quote here." : ".",
+        v.rule === "buy" && v.choice === "skipped" ? ". A fixed rule would have paid for the x402 quote here." : ".",
       ),
     ),
     dataPanel(),
@@ -1083,7 +1087,7 @@ function mainnetSection(): HTMLElement | null {
       ),
       mainnetFact(
         "Stricter policy",
-        "Every swap waits for a human, at most 0.25 USD per swap and 2 USD per run, one swap per 600 s, paid data off.",
+        "Every swap waits for a human, at most 0.25 USD per swap and 2 USD per run, one swap per 600 s, x402 data purchases off.",
         `${REPO_URL}/blob/main/agent/src/policy/policy.ts`,
       ),
       mainnetFact(
@@ -1311,12 +1315,12 @@ function dataSection(r: DecisionReceipt): HTMLElement | null {
   };
   const yesNo = v.changed === true ? "Yes" : v.changed === false ? "No" : "Nothing to compare";
   return section(
-    "Paid data: was it worth it?",
+    "x402 quote: was it worth it?",
     kvTable([
       ["Model's choice", v.choice === "bought" ? "Buy (paid)" : v.choice === "skipped" ? "Skip" : "Buy (not paid: refused or failed)"],
       ["Why", v.why ?? "-"],
       ["What would change its mind", v.whatWouldChangeMyMind ?? "-"],
-      ["Old volatility rule would", v.rule ? (v.rule === "buy" ? "Buy" : "Skip") : "-"],
+      ["A fixed rule would", v.rule ? (v.rule === "buy" ? "Buy" : "Skip") : "-"],
       ["Proposal before the data", side(p.beforeData)],
       ["Proposal after the data", p.afterData ? side(p.afterData) : "-"],
       ["The data changed the proposal", yesNo],
