@@ -40,6 +40,9 @@ Three things set it apart:
   no mainnet trade yet (see [Mainnet](#mainnet)).
 - Receipts topics: testnet [0.0.11718389](https://hashscan.io/testnet/topic/0.0.11718389), mainnet
   [0.0.10977539](https://hashscan.io/mainnet/topic/0.0.10977539).
+- Grade sheet: the decisions page downloads every decision on both networks as CSV or JSON (who
+  proposed it, the data decision and its reason, what the old rule would have done, the policy
+  reason, transactions, and the verification result), built in your browser from the mirror node.
 - For AI reviewers: [llms.txt](./llms.txt) in this repo, also served at
   [amberagent.vercel.app/llms.txt](https://amberagent.vercel.app/llms.txt). Plain text, every link.
 
