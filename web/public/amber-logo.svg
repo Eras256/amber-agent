@@ -1,0 +1,33 @@
+<svg viewBox="100 40 312 432" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="resin" cx="40%" cy="36%" r="78%">
+      <stop offset="0" stop-color="#FFE6AE"/>
+      <stop offset=".24" stop-color="#FFBE47"/>
+      <stop offset=".58" stop-color="#E4820A"/>
+      <stop offset=".86" stop-color="#A04F00"/>
+      <stop offset="1" stop-color="#6E3200"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFF6E0" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#FFF6E0" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="dropclip"><path d="M256 52 C 236 92 112 214 112 318 A144 144 0 0 0 400 318 C 400 214 276 92 256 52 Z"/></clipPath>
+    <filter id="blur3"><feGaussianBlur stdDeviation="3"/></filter>
+  </defs>
+  <path d="M256 52 C 236 92 112 214 112 318 A144 144 0 0 0 400 318 C 400 214 276 92 256 52 Z" fill="url(#resin)"/>
+  <g clip-path="url(#dropclip)">
+    <!-- flow lines (strata), as in real amber -->
+    <path d="M96 250 C 170 226 250 262 330 236 S 420 214 440 222" fill="none" stroke="#FFD688" stroke-width="5" opacity=".28" filter="url(#blur3)"/>
+    <path d="M90 410 C 170 392 240 424 330 398 S 420 380 440 386" fill="none" stroke="#5A2A00" stroke-width="8" opacity=".22" filter="url(#blur3)"/>
+    <!-- trapped air bubbles -->
+    <circle cx="318" cy="196" r="7" fill="none" stroke="#FFF1CF" stroke-width="2.5" opacity=".75"/>
+    <circle cx="340" cy="222" r="4" fill="none" stroke="#FFF1CF" stroke-width="2" opacity=".6"/>
+    <circle cx="176" cy="404" r="5" fill="none" stroke="#FFE0A0" stroke-width="2" opacity=".5"/>
+  </g>
+  <path d="M256 52 C 236 92 112 214 112 318 A144 144 0 0 0 400 318 C 400 214 276 92 256 52 Z" fill="none" stroke="#4A2200" stroke-opacity=".45" stroke-width="5"/>
+  <!-- the preserved check: dark inclusion with a faint inner glow -->
+  <path d="M188 324 L 238 372 L 332 260" fill="none" stroke="#2E1500" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" opacity=".94"/>
+  <path d="M188 324 L 238 372 L 332 260" fill="none" stroke="#FFCF7A" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity=".32" transform="translate(-3 -7)"/>
+  <!-- gloss -->
+  <path d="M222 146 C 198 186 170 228 160 278" fill="none" stroke="url(#rim)" stroke-width="22" stroke-linecap="round" opacity=".9"/>
+</svg>

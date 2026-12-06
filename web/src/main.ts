@@ -156,7 +156,7 @@ function topNav(): HTMLElement {
     h(
       "a",
       { href: "#/", class: "brand" },
-      h("span", { class: "logo", "aria-hidden": "true" }),
+      h("img", { class: "logo", src: "/amber-logo.svg", alt: "", width: "22", height: "30" }),
       h("span", {}, "Amber"),
     ),
     h(
