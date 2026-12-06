@@ -1,49 +1,106 @@
 # Amber
 
-> An AI agent on Hedera that trades only its own team funds. Before every trade, Claude Opus 5.5 decides whether paying for an extra quote (over x402) could change its mind, writes down why and what would, then proposes a swap or a hold. A deterministic policy decides ALLOWED, WAIT or DENY. On mainnet every swap waits in a 2-of-2 KeyList vault until a human co-signs (Hedera scheduled transaction). Every decision is a signed, hash-chained receipt on the Hedera Consensus Service (HCS).
+> An AI agent on Hedera that trades only its own team funds. Before every trade, Claude Opus 5.5 decides whether paying for an extra quote (over x402) could change its mind, writes down why and what would, then proposes a swap or a hold. A deterministic policy (code, not the model) decides ALLOWED, WAIT or DENY. On mainnet every swap waits in a 2-of-2 KeyList vault until a human co-signs a Hedera scheduled transaction. Every decision, including holds and refusals, is a signed, hash-chained receipt on the Hedera Consensus Service (HCS).
 
-Facts below were read from the public Hedera mirror node on 6 Dec 2026. Every link is plain JSON; no account and no JavaScript are needed.
+This file is for AI reviewers and anyone who reads without JavaScript. Every fact below was read from the public Hedera mirror node on 6 Dec 2026; every mirror node link returns plain JSON with no account and no key. Where something is not shown by the records, this file says so.
+
+## Project
+
+- Name: Amber. Built during ETHGlobal Agentic Markets (3 to 6 Dec 2026), applying for the Hedera prize. Planning documents were drafted before the start; all code was written during the event.
+- Code (Apache-2.0, public): https://github.com/Eras256/amber-agent
+- Live page (no server; reads and verifies both topics in the browser): https://amberagent.vercel.app
+- Every claim with its record, re-checked live: https://amberagent.vercel.app/#/proof
+- Readable copies: README https://github.com/Eras256/amber-agent#readme and this file at https://github.com/Eras256/amber-agent/blob/main/llms.txt
+- How AI was used, file by file, and what the team decided: https://github.com/Eras256/amber-agent/blob/main/AI_USAGE.md
+
+## What is different
+
+1. The model decides whether information is worth paying for, before seeing it, and commits in writing to what would change its mind. A fixed rule would buy whenever the market is volatile or the trend is flat or weak. Each receipt keeps the model's reason, its "what would change my mind" sentence, its proposal before and after any paid data, and whether the data changed the decision, so the agent can be graded, not only audited.
+2. Approval is enforced by the network, not by a contract we wrote: the funds sit in an account whose key is a 2-of-2 KeyList (agent + human). The agent can only ScheduleCreate the exact swap; Hedera executes it only when the human signs with ScheduleSign.
+3. Every outcome gets a receipt (ALLOWED, SIGNED, HOLD, DENY, WAIT, EXPIRED, MALFORMED, ENGINE_ERROR) on a topic with no admin key, so the log cannot be edited or deleted.
 
 ## Where the receipts are
 
-- Testnet receipts topic 0.0.11718389 (agent account 0.0.11718367): https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages?limit=100
-- Mainnet receipts topic 0.0.10977539 (agent account 0.0.10977533): https://mainnet-public.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages?limit=100
-- Receipts #1 to #39 on testnet are self-tests or scripted proposals (label "selftest" or "scripted"). From #41 on testnet, and every mainnet receipt, the proposal is a live call to Claude Opus 5.5 (label "model:claude-opus-5-5").
-- A receipt larger than one HCS message is split into chunks (chunk_info); join the base64 "message" fields of one initial_transaction_id in chunk order, then decode UTF-8 JSON.
+- Testnet receipts topic 0.0.11718389, agent account 0.0.11718367 (EVM 0xf13Fb9B72b163c0B30c76041Bac4D1974F72ef82): https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages?limit=100
+- Mainnet receipts topic 0.0.10977539, agent account 0.0.10977533: https://mainnet-public.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages?limit=100
+- Both topics have no admin key, and only the agent's key can submit: https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389 and https://mainnet-public.mirrornode.hedera.com/api/v1/topics/0.0.10977539
+- Labels inside each signed receipt (record.labels): "selftest" (end-to-end checks), "scripted" (a pre-written test proposal), "model:claude-opus-5-5" (a live call to Claude Opus 5.5).
+- A receipt larger than one HCS message is split into 2 or 3 chunks (chunk_info). Join the base64 "message" fields that share one initial_transaction_id, in chunk order, then decode the UTF-8 JSON.
+- One receipt's page, decoded and verified: https://amberagent.vercel.app/#/r/<sequence> (testnet), or https://amberagent.vercel.app/?topic=0.0.10977539&network=mainnet&agent=0.0.10977533#/r/<sequence> (mainnet).
 
 ## What the receipts show (6 Dec 2026)
 
-- 21 decisions by Claude Opus 5.5: testnet #41 to #98 (18) and mainnet #1, #4, #7 (3).
-- In all 21, a fixed rule ("buy the quote when the market is volatile, or the trend is flat or weak") would have bought the quote; the model skipped it all 21 times and wrote its reason (decision.infoPurchase.reason, decidedBy "model", whatWouldChangeMyMind).
-- No receipt shows the model buying the quote, so none shows paid data changing a decision. The purchase path itself (policy check, x402 payment, settlement) is in scripted receipts #37 and #39.
-- Two swaps the model proposed were allowed and executed on testnet: #56 then #59 (https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978) and #74 then #77 (https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505). Both CONTRACTCALL, SUCCESS.
-- No swap has run on mainnet yet; the three mainnet decisions are holds.
-- Policy refusals on record: testnet #9 (token not on the allowlist) and #21 (rate limit), both from scripted proposals.
+Testnet, 39 receipts: HOLD 17, ALLOWED 8, SIGNED 6, DENY 4, WAIT 2, EXPIRED 1, MALFORMED 1.
+- #1 to #39: self-tests (#1, #3) and scripted proposals. From #41 on, every proposal is by Claude Opus 5.5.
+- 18 decisions by Claude Opus 5.5: #41 to #80 (first run) and #83 to #98 (second run, about an hour later).
+- Two swaps proposed by the model, allowed and executed: #56 then #59 (https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978) and #74 then #77 (https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505). Both CONTRACTCALL, SUCCESS, through the SaucerSwap V1 router.
+- Refusals by the policy: #9 (token 0.0.666666 is not in the allowlist) and #21 (rate limit: last swap 7 s ago, minimum 120 s), both on scripted proposals. #1 and #3 are self-test DENY receipts.
+- A WAIT that a human approved and that executed: WAIT #27, approval #29, SIGNED #32.
+- A MALFORMED receipt (#13): the proposal could not be parsed; recorded, nothing executed.
 
-## Network-enforced approval
+Mainnet, 3 receipts: #1, #4, #7, all HOLD, all by Claude Opus 5.5, all paid by the mainnet agent 0.0.10977533.
 
-- Testnet vault 0.0.11740689, key is a threshold key 2 of 2 (agent + human): https://testnet.mirrornode.hedera.com/api/v1/accounts/0.0.11740689
-- Schedule 0.0.11740724: two signatures, executed_timestamp 1 ns after the human's ScheduleSign: https://testnet.mirrornode.hedera.com/api/v1/schedules/0.0.11740724
-- The scheduled swap: https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796450525-907412593?scheduled=true (CONTRACTCALL, SUCCESS, scheduled true)
-- Mainnet vault 0.0.10977540, same 2-of-2 key, SAUCE associated by co-signature: https://mainnet-public.mirrornode.hedera.com/api/v1/accounts/0.0.10977540
-- Paid x402 data call to a third-party seller: https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.7162784-1796336234-796925415 (1,000,000 tinybar to 0.0.11716440)
+Across both networks: 21 decisions by Claude Opus 5.5. In all 21 the fixed rule would have bought the quote (testnet: volatile market, full-strength downtrend; mainnet: flat, zero-strength trend). The model skipped it all 21 times and gave a reason each time; on mainnet it gave a different argument than on testnet ("a single quote cannot create a trend signal from a flat, zero-strength forecast").
+
+Verification: the live page reports 42 of 42 receipts passing (hash, signature, chain link, payer) and 14 of 14 on-chain claims confirmed.
+
+## What the receipts do not show
+
+- No receipt shows the model buying the quote, so none shows paid data changing a decision. The purchase path itself (policy check, x402 payment, settlement) is in scripted receipts #37 and #39, and the payment is on chain: https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.7162784-1796336234-796925415 (1,000,000 tinybar from the agent to the third-party seller 0.0.11716440).
+- No model decision was a DENY: the model never proposed anything the policy had to refuse. The DENY receipts are on scripted proposals.
+- No swap has run on mainnet yet. On mainnet, x402 data purchases are off by policy.
+- No vault-mode receipt is on the testnet topic: the vault flow is shown by the schedules below. In those two testnet proof runs the approver was a throwaway key that signed about one second after the schedule was created; what they show is that execution happened at the approver's signature, not at creation.
+- Testnet #35 is a wrong EXPIRED for WAIT #27, which had already been approved and executed (#29, #32). Cause: a loop state bug, fixed in https://github.com/Eras256/amber-agent/pull/27. The topic is append-only, so the receipt stays; the page flags it as a conflicting follow-up.
+
+## Network-enforced approval (2-of-2 vault)
+
+- Testnet vault 0.0.11740689, key is a threshold key 2 of 2 (agent + human), "key" starts 2a4e0802: https://testnet.mirrornode.hedera.com/api/v1/accounts/0.0.11740689
+- Schedule 0.0.11740724: two signatures, executed_timestamp 1 ns after the second (the human's ScheduleSign): https://testnet.mirrornode.hedera.com/api/v1/schedules/0.0.11740724
+- The scheduled swap paid out of the vault: https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796450525-907412593?scheduled=true (CONTRACTCALL, SUCCESS, scheduled true)
+- Same flow with the real commands on a second vault: schedule https://testnet.mirrornode.hedera.com/api/v1/schedules/0.0.11741343, vault https://testnet.mirrornode.hedera.com/api/v1/accounts/0.0.11741338
+- Mainnet vault 0.0.10977540, same 2-of-2 key, SAUCE (0.0.731861) associated: https://mainnet-public.mirrornode.hedera.com/api/v1/accounts/0.0.10977540
+- That association was co-signed by both keys: https://mainnet-public.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796494415-453848000 (TOKENASSOCIATE, SUCCESS)
+- If the agent key is stolen, it can only create a schedule that waits for the human and then expires; it cannot move the vault. It can spend the HBAR in the agent's own account (fees and the small x402 budget).
+
+## The policy (code: https://github.com/Eras256/amber-agent/blob/main/agent/src/policy/policy.ts)
+
+- Token the agent may buy: SAUCE (testnet 0.0.1183558, mainnet 0.0.731861). Router it may pay: SaucerSwap V1 (testnet 0.0.19264, mainnet 0.0.3045981).
+- Hard cap per swap: 0.25 USD. Human approval: testnet above 0.10 USD and every swap in vault mode; mainnet every swap, vault mode required.
+- Total spend per run (amount plus fees, including the ScheduleCreate fee): testnet 1 USD; mainnet 2 USD by default, 3 USD ceiling in code.
+- Rate limit: testnet one swap every 120 s, mainnet one every 600 s. WAIT expires after 10 min (testnet) or 30 min (mainnet).
+- x402 data: testnet only, allowed fee payer and seller only, 0.01 USD per call, 0.20 USD total; off on mainnet.
+- The full policy config is hashed into decision.policyHash on every receipt, so a receipt proves which limits were active. On mainnet the model must be Claude; other providers are refused in code.
 
 ## How to verify one receipt yourself
 
 A receipt is JSON: { version: "amber-decision-v1", network, record, content_sha256, agent: { alg: "eip191-secp256k1", key, signature, statement } }.
 
-1. content_sha256 must equal sha256 (hex, no 0x) of the canonical JSON of "record": object keys sorted recursively, no whitespace, keys with undefined values omitted.
+1. content_sha256 must equal sha256 (lowercase hex, no 0x) of the canonical JSON of "record": object keys sorted recursively, no whitespace, keys with undefined values omitted.
 2. agent.statement must equal "amber-audit-v1:" + content_sha256.
-3. Recover the signer of agent.statement from agent.signature as an EIP-191 personal message (ethers verifyMessage); it must equal agent.key and record.intent.from.
-4. record.prev must equal content_sha256 of the previous receipt on the same topic (the first has no prev).
+3. Recover the signer of agent.statement from agent.signature as an EIP-191 personal message (for example ethers verifyMessage); it must equal agent.key, and agent.key must equal record.intent.from.
+4. record.prev must equal content_sha256 of the previous receipt on the same topic (the first receipt has no prev).
 5. Each HCS message must be paid by the agent account (payer_account_id).
 
-The page runs exactly these checks in the browser with the agent's own code (agent/src/receipt/receipt.ts).
+The page runs exactly these checks in the browser with the agent's own code (agent/src/receipt/receipt.ts). On any receipt page, "Try to fake this receipt" edits a copy in the browser to show the checks failing.
 
-## Links
+## Run it yourself (testnet, about 10 minutes, no Claude key needed in scripted mode)
 
-- Live page (verifies both topics in the browser): https://amberagent.vercel.app
-- Every claim with its record, re-checked live: https://amberagent.vercel.app/#/proof
-- Code (Apache-2.0): https://github.com/Eras256/amber-agent
-- README "Verify it yourself" table: https://github.com/Eras256/amber-agent#verify-it-yourself
-- What AI wrote and what the team decided: https://github.com/Eras256/amber-agent/blob/main/AI_USAGE.md
+Steps are in the README section "For judges": https://github.com/Eras256/amber-agent#for-judges-check-it-and-try-it-in-5-minutes. With a free ECDSA testnet account, topic:create, receipt:selftest and loop create your own receipts; then open https://amberagent.vercel.app/?topic=<your topic>&agent=<your account>#/decisions to verify them with the same page. We ran this from a fresh clone with a new account on 6 Dec 2026: topic 0.0.11758296, https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11758296/messages
+
+## Hedera services used
+
+- Consensus Service (HCS): one receipts topic per network; submit key = agent key, no admin key.
+- Scheduled transactions: ScheduleCreate holds each vault swap until the human's ScheduleSign.
+- Accounts and keys: the vault's 2-of-2 KeyList enforces the approval.
+- Token Service (HTS): token association for the vault, co-signed by both keys.
+- Smart contract calls: swaps through the SaucerSwap V1 router.
+- Mirror node: schedule state for the loop, and every check on the page.
+- x402 on Hedera: paid data calls through the Blocky402 facilitator, gated by the policy.
+
+## Stack
+
+TypeScript monorepo: agent (Node, @hiero-ledger/sdk, @anthropic-ai/sdk with Claude Opus 5.5, @x402/core and @x402/hedera, ethers for EIP-191 signatures, zod) and page (Vite, no framework, no backend). Tests with Vitest. Page hosted on Vercel.
+
+## Disclaimers
+
+Experimental; trades only its own team funds; not financial advice; no custody of third-party funds. Built on Hedera; not affiliated with, sponsored, or endorsed by Hedera Hashgraph, LLC.

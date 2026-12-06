@@ -6,6 +6,7 @@
     <meta name="description" content="Amber: a Hedera AI agent where Claude Opus 5.5 decides what is worth paying to know, a policy and a 2-of-2 vault decide what it may do, and every decision is a signed receipt on HCS you can verify in your browser." />
     <link rel="icon" type="image/svg+xml" href="/amber-logo.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="alternate" type="text/plain" title="Amber for AI reviewers" href="/llms.txt" />
     <title>Amber - an agent that knows what it doesn't need to know</title>
     <meta property="og:title" content="Amber - an agent that knows what it doesn't need to know" />
     <meta property="og:description" content="Claude Opus 5.5 decides what is worth paying to know; Hedera enforces the approval; every decision is a signed receipt on HCS." />
@@ -53,6 +54,7 @@
           <li>[mainnet] Mainnet token association co-signed by both vault keys: <a href="https://mainnet-public.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796494415-453848000">https://mainnet-public.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796494415-453848000</a> (look for: TOKENASSOCIATE, SUCCESS)</li>
           <li>[mainnet] Mainnet receipts topic 0.0.10977539, no admin key, first receipts by Claude Opus 5.5: <a href="https://mainnet-public.mirrornode.hedera.com/api/v1/topics/0.0.10977539">https://mainnet-public.mirrornode.hedera.com/api/v1/topics/0.0.10977539</a> (look for: admin_key null)</li>
         </ol>
+        <p>For AI reviewers, the same facts in plain text with every link: <a href="/llms.txt">/llms.txt</a>.</p>
         <p>Code: <a href="https://github.com/Eras256/amber-agent">github.com/Eras256/amber-agent</a> (Apache-2.0).
         This page needs JavaScript to show the live decisions and run the verification.</p>
       </main>
