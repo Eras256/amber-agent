@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { tick, type TickDeps } from "../src/loop/tick.js";
 import { emptyState, type LoopState } from "../src/loop/state.js";
 import { buildPolicy, usdToTinybar } from "../src/policy/policy.js";
-import { ScriptedProposer, type Proposer } from "../src/proposer/proposer.js";
+import { AnthropicProposer, ScriptedProposer, type Proposer } from "../src/proposer/proposer.js";
 import { type DecisionReceipt, policyHash, verifyChain, verifyReceipt } from "../src/receipt/receipt.js";
 
 const RATE = 0.05;
@@ -87,9 +87,12 @@ describe("tick", () => {
     expect(d.infoPurchase).toEqual({
       decision: "buy",
       reason: expect.stringMatching(/ambiguous/),
+      decidedBy: "volatility rule",
       costTinybar: "0",
       source: "not purchased: no data seller configured",
     });
+    expect(d).not.toHaveProperty("dataChangedDecision");
+    expect(d.proposal).not.toHaveProperty("beforeData");
     expect(published.map((p) => p.record.decision.policyHash)).toEqual([policyHash(policy), policyHash(policy)]);
     expect(published[0]!.record.intent).toMatchObject({ to: "0.0.19264", resource: "0.0.1183558", method: "swapExactETHForTokens" });
     expect(published[0]!.record.labels).toEqual(["test"]);
@@ -253,5 +256,145 @@ describe("tick", () => {
     deps.getPrice = async () => { throw new Error("API down"); };
     expect(await tick(state, deps)).toEqual({ status: "price_unavailable", error: "API down" });
     expect(published).toHaveLength(0);
+  });
+
+  describe("the model decides whether paid data is worth it (mocked model)", () => {
+    const SELLER = "0.0.11716440";
+    const hold = { action: "hold", tokenOut: null, amountTinybar: "0", rationale: "Flat and unclear." };
+    const call1 = (buy: boolean, extra: object = {}) => ({
+      ...hold,
+      confidence: 0.4,
+      data: { buy, why: buy ? "An independent quote could break the tie." : "Nothing a quote says would change a hold.", whatWouldChangeMyMind: "A quote well above the pool price." },
+      ...extra,
+    });
+    const msg = (o: unknown) => ({ model: "claude-opus-5-5", stop_reason: "end_turn", content: [{ type: "text", text: typeof o === "string" ? o : JSON.stringify(o) }] });
+    function model(...responses: unknown[]) {
+      const calls: Record<string, unknown>[] = [];
+      const create = async (params: Record<string, unknown>) => {
+        calls.push(params);
+        const r = responses[calls.length - 1];
+        if (r instanceof Error) throw r;
+        return msg(r);
+      };
+      return { calls, proposer: new AnthropicProposer("claude-opus-5-5", "medium", { beta: { messages: { create } } } as never) };
+    }
+    function paidSeller(deps: TickDeps, bought: string[]) {
+      deps.policy = { ...policy, allowDataSellers: [SELLER] };
+      deps.buyData = async (gate) => {
+        const v = gate({ kind: "x402", feePayer: "0.0.7162784", payTo: SELLER, amountTinybar: "1000000", resource: "oracle" });
+        bought.push(v.outcome);
+        if (v.outcome !== "ALLOWED") return { status: "refused", source: "oracle", costTinybar: "0", payTo: SELLER, rule: v.rule, reason: v.reason };
+        return { status: "paid", data: { price: 0.0507 }, source: "oracle", costTinybar: "1000000", payTo: SELLER, settlementTx: "0.0.7162784@1.2" };
+      };
+    }
+    const userOf = (params: Record<string, unknown>) =>
+      JSON.parse(((params.messages as { content: string }[])[0]!).content) as Record<string, unknown>;
+
+    it("buy: call 1 without data, purchase through the policy, call 2 with it; the receipt shows before, after and the change", async () => {
+      const m = model(call1(true), { ...swap(0.05), rationale: "The quote confirms the uptrend.", confidence: 0.7 });
+      const { deps, state, published } = setup(m.proposer);
+      const bought: string[] = [];
+      paidSeller(deps, bought);
+      await warm(state, deps);
+      const r = await tick(state, deps);
+      expect(r.status).toBe("published");
+      expect(m.calls).toHaveLength(2);
+      expect(bought).toEqual(["ALLOWED"]);
+      const u1 = userOf(m.calls[0]!);
+      expect(u1.extra_data).toBeNull();
+      expect(u1).not.toHaveProperty("value_of_information"); // the volatility rule does not steer the model
+      expect(u1.max_cost_of_extra_data_tinybar).toBe(policy.x402PerCallCapTinybar);
+      const u2 = userOf(m.calls[1]!);
+      expect(u2.extra_data).toEqual({ price: 0.0507 });
+      expect(u2.before_data).toMatchObject({ action: "hold", confidence: 0.4 });
+      const d = published[0]!.record.decision;
+      expect(d.infoPurchase).toMatchObject({
+        decision: "buy",
+        decidedBy: "model",
+        reason: "An independent quote could break the tie.",
+        whatWouldChangeMyMind: "A quote well above the pool price.",
+        costTinybar: "1000000",
+        source: "oracle",
+      });
+      expect(d.proposal).toMatchObject({
+        action: "swap",
+        confidence: 0.7,
+        beforeData: { action: "hold", amountTinybar: "0", confidence: 0.4 },
+        afterData: { action: "swap", amountTinybar: usd(0.05), confidence: 0.7 },
+      });
+      expect(d.dataChangedDecision).toBe(true);
+      expect(d.outcome).toBe("ALLOWED");
+      expect(state.x402SpentTinybar).toBe("1000000");
+      expect(await verifyReceipt(published[0]!)).toMatchObject({ ok: true });
+    });
+
+    it("buy, same proposal after the data: dataChangedDecision false", async () => {
+      const m = model(call1(true), { ...hold, rationale: "The quote matches the pool; still hold.", confidence: 0.5 });
+      const { deps, state, published } = setup(m.proposer);
+      paidSeller(deps, []);
+      await warm(state, deps);
+      await tick(state, deps);
+      expect(published[0]!.record.decision.dataChangedDecision).toBe(false);
+      expect(published[0]!.record.decision.outcome).toBe("HOLD");
+    });
+
+    it("skip: one call, nothing bought, afterData null, dataChangedDecision null", async () => {
+      const m = model(call1(false));
+      const { deps, state, published } = setup(m.proposer);
+      const bought: string[] = [];
+      paidSeller(deps, bought);
+      await warm(state, deps); // flat prices: the volatility rule alone would have bought
+      await tick(state, deps);
+      expect(m.calls).toHaveLength(1);
+      expect(bought).toEqual([]);
+      const d = published[0]!.record.decision;
+      expect(d.infoPurchase).toMatchObject({ decision: "skip", decidedBy: "model", costTinybar: "0", source: "none" });
+      expect(d.proposal).toMatchObject({ action: "hold", confidence: 0.4, afterData: null });
+      expect(d.dataChangedDecision).toBeNull();
+      expect(state.x402SpentTinybar).toBe("0");
+    });
+
+    it("buy but the policy refuses the seller: no second call, the call-1 proposal stands", async () => {
+      const m = model(call1(true));
+      const { deps, state, published } = setup(m.proposer);
+      const bought: string[] = [];
+      paidSeller(deps, bought);
+      deps.policy = { ...policy, allowDataSellers: [] };
+      await warm(state, deps);
+      await tick(state, deps);
+      expect(bought).toEqual(["DENY"]);
+      expect(m.calls).toHaveLength(1);
+      const d = published[0]!.record.decision;
+      expect(d.infoPurchase).toMatchObject({ decision: "buy", decidedBy: "model", costTinybar: "0", refused: expect.stringMatching(/^allowDataSellers/) });
+      expect(d.dataChangedDecision).toBeNull();
+      expect(d.outcome).toBe("HOLD");
+    });
+
+    it("call 2 fails after paying: MALFORMED, the cost still counts, call 1 is kept in the receipt", async () => {
+      const m = model(call1(true), new Error("overloaded"));
+      const { deps, state, published } = setup(m.proposer);
+      paidSeller(deps, []);
+      await warm(state, deps);
+      await tick(state, deps);
+      const d = published[0]!.record.decision;
+      expect(d.outcome).toBe("MALFORMED");
+      expect(d.proposal).toMatchObject({ beforeData: { action: "hold" }, afterData: { error: expect.stringMatching(/overloaded/) } });
+      expect(d.dataChangedDecision).toBeNull();
+      expect(state.x402SpentTinybar).toBe("1000000");
+    });
+
+    it("call 1 malformed (confidence out of range): MALFORMED and nothing bought", async () => {
+      const m = model(call1(true, { confidence: 1.7 }));
+      const { deps, state, published } = setup(m.proposer);
+      const bought: string[] = [];
+      paidSeller(deps, bought);
+      await warm(state, deps);
+      await tick(state, deps);
+      expect(bought).toEqual([]);
+      const d = published[0]!.record.decision;
+      expect(d.outcome).toBe("MALFORMED");
+      expect(d.reason).toMatch(/confidence/);
+      expect(d.infoPurchase).toMatchObject({ decision: "skip", costTinybar: "0" });
+    });
   });
 });

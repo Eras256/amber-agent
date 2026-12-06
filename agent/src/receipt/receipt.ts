@@ -10,7 +10,7 @@ import { canonical } from "./canonical.js";
  * spec the team also maintains in another project (Nirium):
  * github.com/nirium-protocol/nirium-solana, docs/decision-receipt-v1.md.
  * No code was reused. Amber extends the shape with: decision.policyHash, decision.forecast, decision.proposal,
- * decision.infoPurchase, record.prev (hash chain) and record.approval.
+ * decision.infoPurchase, decision.dataChangedDecision, record.prev (hash chain) and record.approval.
  * Extensions live inside `record`, so they are covered by the hash.
  */
 export const RECEIPT_VERSION = "amber-decision-v1";
@@ -67,6 +67,11 @@ export type DecisionRecord = {
     forecast?: Record<string, unknown>;
     proposal?: Record<string, unknown>;
     infoPurchase?: Record<string, unknown>;
+    /**
+     * When the model decided the purchase: did the paid data change the
+     * proposal (action or amount)? null when no data was used or call 2 failed.
+     */
+    dataChangedDecision?: boolean | null;
     /** On WAIT receipts: lowercase EVM addresses allowed to approve it (from the policy). */
     approvers?: string[];
   };
