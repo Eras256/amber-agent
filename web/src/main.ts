@@ -829,8 +829,20 @@ function tamperPanel(e: Entry & { receipt: DecisionReceipt }): HTMLElement {
       ? h(
           "div",
           { class: `tamper-result ${res.problems.length ? "caught" : "missed"}` },
-          h("strong", {}, res.problems.length ? `Caught: ${res.label}` : `Not caught: ${res.label}`),
-          h("ul", {}, ...res.problems.map((p) => h("li", {}, p))),
+          h(
+            "span",
+            { class: "verdict fail" },
+            res.problems.length ? "FAIL - the edited copy does not verify" : "WARNING - the edited copy still verifies",
+          ),
+          h("p", { class: "tamper-edit" }, `Edit: ${res.label}`),
+          h(
+            "ul",
+            { class: "checks" },
+            ...res.problems.map((p) => h("li", { class: "fail" }, h("span", { class: "mark" }, "FAIL"), h("span", { class: "detail" }, p))),
+          ),
+          res.problems.length
+            ? h("p", { class: "muted small-note" }, "That is the point: any change to a signed receipt is caught. The real receipt above still passes.")
+            : null,
         )
       : null,
     h(
