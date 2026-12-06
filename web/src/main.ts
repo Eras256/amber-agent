@@ -64,6 +64,18 @@ const app = document.getElementById("app")!;
 let state: State | null = null;
 let loadError: string | null = null;
 let customTopic = false;
+/** ?network=mainnet without ?topic: Amber's own mainnet topic, chosen with the network switch. */
+const amberMainnetMode = (() => {
+  const q = new URLSearchParams(location.search);
+  return !q.get("topic") && q.get("network") === "mainnet";
+})();
+/** The page URL for a network, keeping the current view when it exists on both. */
+function networkHref(network: Network): string {
+  const route = parseRoute(location.hash);
+  const hash = route.view === "receipt" || route.view === "home" ? "#/decisions" : location.hash || "#/decisions";
+  if (network === "testnet") return `/${route.view === "home" ? "#/" : hash}`;
+  return `/?network=mainnet${hash}`;
+}
 /** Mobile nav: open or closed. Closed on every navigation. */
 let menuOpen = false;
 /** Decisions list filter by outcome; null = all. */
@@ -104,11 +116,13 @@ async function load(): Promise<void> {
   const q = new URLSearchParams(location.search);
   const custom = q.get("topic");
   if (custom && !/^0\.0\.\d+$/.test(custom)) throw new Error(`?topic= must look like 0.0.12345 (got ${custom})`);
-  const cfg = readConfig({
-    VITE_AMBER_NETWORK: custom ? (q.get("network") ?? "testnet") : import.meta.env.VITE_AMBER_NETWORK,
-    VITE_AMBER_TOPIC_ID: custom ?? import.meta.env.VITE_AMBER_TOPIC_ID,
-    VITE_AMBER_AGENT_ACCOUNT: custom ? (q.get("agent") ?? undefined) : import.meta.env.VITE_AMBER_AGENT_ACCOUNT,
-  });
+  const cfg = amberMainnetMode
+    ? readConfig({ VITE_AMBER_NETWORK: "mainnet", VITE_AMBER_TOPIC_ID: MAINNET.topic, VITE_AMBER_AGENT_ACCOUNT: MAINNET.agent })
+    : readConfig({
+        VITE_AMBER_NETWORK: custom ? (q.get("network") ?? "testnet") : import.meta.env.VITE_AMBER_NETWORK,
+        VITE_AMBER_TOPIC_ID: custom ?? import.meta.env.VITE_AMBER_TOPIC_ID,
+        VITE_AMBER_AGENT_ACCOUNT: custom ? (q.get("agent") ?? undefined) : import.meta.env.VITE_AMBER_AGENT_ACCOUNT,
+      });
   customTopic = !!custom;
   if (cfg.topicId) {
     const messages = await fetchTopicMessages(cfg.mirror, cfg.topicId);
@@ -175,16 +189,31 @@ function topNav(): HTMLElement {
     h(
       "div",
       { class: `topnav-links${menuOpen ? " open" : ""}`, id: "topnav-links" },
-      h(
-        "span",
-        { class: `net-pill${state?.network === "mainnet" ? " mainnet" : ""}`, title: customTopic ? "You opened another topic with ?topic=." : "Amber writes its receipts to one HCS topic on mainnet and one on testnet; this page reads and verifies both." },
-        h("span", { class: "dot", "aria-hidden": "true" }),
-        customTopic
-          ? `Your topic on Hedera ${state?.network ?? "testnet"}`
-          : mainnetLive()
-            ? "Receipts on Hedera mainnet and testnet"
-            : "Receipts on Hedera testnet",
-      ),
+      customTopic
+        ? h(
+            "span",
+            { class: `net-pill${state?.network === "mainnet" ? " mainnet" : ""}`, title: "You opened another topic with ?topic=." },
+            h("span", { class: "dot", "aria-hidden": "true" }),
+            `Your topic on Hedera ${state?.network ?? "testnet"}`,
+          )
+        : h(
+            "div",
+            { class: "net-switch", role: "group", "aria-label": "Network" },
+            ...(["testnet", "mainnet"] as const).map((n) => {
+              const active = (amberMainnetMode ? "mainnet" : "testnet") === n;
+              return h(
+                "a",
+                {
+                  href: networkHref(n),
+                  class: `net-opt net-opt-${n}${active ? " on" : ""}`,
+                  ...(active ? { "aria-current": "true" } : {}),
+                  title: n === "mainnet" ? `Amber's mainnet topic ${MAINNET.topic}` : "Amber's testnet topic, where it has run longest",
+                },
+                h("span", { class: "dot", "aria-hidden": "true" }),
+                n === "testnet" ? "Testnet" : "Mainnet",
+              );
+            }),
+          ),
       h("a", { href: "#/decisions" }, "Decisions"),
       h("a", { href: "#/proof" }, "Proof"),
       ext(REPO_URL, "GitHub"),
@@ -290,7 +319,9 @@ function scriptedTag(): HTMLElement {
 
 /** Was the paid data worth it? Counted from the receipts where the model decided the purchase. */
 function dataPanel(): HTMLElement | null {
-  const st = dataStats(state!.entries);
+  // Same scope as the stats above: both networks, unless another topic was opened with ?topic=.
+  const withMainnet = !state!.custom && !!mainnet;
+  const st = dataStats(withMainnet ? [...state!.entries, ...mainnet!.entries] : state!.entries);
   if (st.decided === 0) return null;
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   return h(
@@ -300,15 +331,15 @@ function dataPanel(): HTMLElement | null {
     h(
       "p",
       {},
-      `In ${plural(st.decided, "decision", "decisions")} the model chose whether an extra quote was worth paying for, before seeing it. `,
+      `In ${plural(st.decided, "decision", "decisions")}${withMainnet ? ` (${dataStats(state!.entries).decided} testnet + ${dataStats(mainnet!.entries).decided} mainnet)` : ""} the model chose whether an extra quote was worth paying for, before seeing it. `,
       st.bought
         ? `It bought ${plural(st.bought, "time", "times")}, spending ${formatTinybar(st.spentTinybar)}, and the quote changed its proposal in ${st.changed} of ${st.bought}. `
         : "It has not bought yet. ",
       `It skipped ${plural(st.skipped, "time", "times")}`,
-      st.skipped ? `; in ${st.skippedWhereRuleBuys} of those the old volatility rule would have paid.` : ".",
+      st.skipped ? `; in ${st.skippedWhereRuleBuys} of those a fixed rule (buy when the market is volatile or the trend is flat or weak) would have paid.` : ".",
       st.notBought ? ` ${plural(st.notBought, "purchase was", "purchases were")} wanted but refused by the policy or failed.` : "",
     ),
-    h("p", { class: "muted small-note" }, "Recomputed in your browser from the signed receipts on the topic. The rule's verdict is recomputed from each receipt's own forecast."),
+    h("p", { class: "muted small-note" }, `Recomputed in your browser from the signed receipts on the ${withMainnet ? "mainnet and testnet topics" : "topic"}. The rule's verdict is recomputed from each receipt's own forecast.`),
     exportBar(),
   );
 }
@@ -319,7 +350,15 @@ function exportBar(): HTMLElement | null {
   return h(
     "div",
     { class: "export-bar" },
-    h("span", {}, state.custom ? "Download every decision on this topic:" : "Download every decision, testnet and mainnet, to grade the agent yourself:"),
+    h(
+      "span",
+      {},
+      state.custom
+        ? "Download every decision on this topic:"
+        : amberMainnetMode
+          ? "Download every mainnet decision to grade the agent yourself:"
+          : "Download every decision, testnet and mainnet, to grade the agent yourself:",
+    ),
     h("button", { type: "button", class: "btn ghost small", "data-export": "csv" }, "CSV"),
     h("button", { type: "button", class: "btn ghost small", "data-export": "json" }, "JSON"),
   );
@@ -440,7 +479,10 @@ function waitStatusLine(st: WaitStatus): Child[] | null {
     case "waiting":
       return null;
     case "executed":
-      return ["Approved in ", receiptLink(st.approvedIn), ", executed in ", receiptLink(st.executedIn)];
+      // Vault mode: the human's approval and the network's execution land in the same SIGNED receipt.
+      return st.approvedIn === st.executedIn
+        ? ["Approved by a human and executed in ", receiptLink(st.executedIn)]
+        : ["Approved in ", receiptLink(st.approvedIn), ", executed in ", receiptLink(st.executedIn)];
     case "approved":
       return ["Approved in ", receiptLink(st.approvedIn)];
     case "rejected":
@@ -953,14 +995,14 @@ function mainnetSection(): HTMLElement | null {
   const m = mainnet;
   const receipts = m.entries.filter((e) => e.receipt);
   const passed = [...m.report.checks.values()].filter((c) => c.ok).length;
-  const open = `/?topic=${MAINNET.topic}&network=mainnet&agent=${MAINNET.agent}#/decisions`;
+  const open = "/?network=mainnet#/decisions";
   const rows = [...receipts].reverse().map((e) => {
     const r = e.receipt!;
     const check = m.report.checks.get(e.sequence);
     return h(
       "tr",
       {},
-      h("td", {}, h("a", { href: `/?topic=${MAINNET.topic}&network=mainnet&agent=${MAINNET.agent}#/r/${e.sequence}` }, `#${e.sequence}`)),
+      h("td", {}, h("a", { href: `/?network=mainnet#/r/${e.sequence}` }, `#${e.sequence}`)),
       h("td", { class: "nowrap col-time" }, formatTime(e.consensusTimestamp)),
       h("td", { class: "outcome" }, badge(r.record.decision.outcome), modelLabel(r) ? h("span", { class: "tag model" }, "CLAUDE") : null),
       h("td", { class: "reason" }, r.record.decision.reason ?? "-", dataView(r) ? h("span", { class: "data-line" }, dataText(dataView(r)!)) : null),
@@ -1028,7 +1070,8 @@ function mainnetFact(title: string, text: string, href: string): HTMLElement {
 }
 
 async function loadMainnet(): Promise<void> {
-  if (customTopic) return;
+  // In mainnet mode the primary topic already is mainnet; with ?topic= it is someone else's.
+  if (customTopic || amberMainnetMode) return;
   try {
     const { entries } = assembleMessages(await fetchTopicMessages(MIRROR_NODES.mainnet, MAINNET.topic));
     mainnet = { entries, report: verifyEntries(entries, MAINNET.agent) };
@@ -1395,6 +1438,11 @@ function detailView(seq: number): HTMLElement {
 function render(): void {
   const route = parseRoute(location.hash);
   let view: HTMLElement;
+  if (route.view === "home" && amberMainnetMode) {
+    // The home page already shows both networks; mainnet mode is for the lists and receipts.
+    location.replace("/#/");
+    return;
+  }
   if (route.view === "home") {
     view = homeView();
   } else if (route.view === "proof") {

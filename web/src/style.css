@@ -378,3 +378,18 @@ code { word-break: break-all; }
 @media (max-width: 600px) { .mainnet-kit { grid-template-columns: 1fr; } }
 .export-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; color: #4a4239; }
 .export-bar span { margin-right: 4px; }
+@media (min-width: 1001px) { .hero.has-art .actions { gap: 10px; } .hero.has-art .btn { padding: 11px 16px; font-size: 15px; } }
+
+/* ---------- network switch ---------- */
+.net-switch { display: inline-flex; padding: 3px; gap: 2px; background: var(--neutral-soft); border: 1px solid var(--line); border-radius: 999px; }
+.net-opt { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; padding: 5px 12px; border-radius: 999px; color: var(--muted); text-decoration: none; }
+.net-opt .dot { width: 7px; height: 7px; border-radius: 50%; background: #cfc6b8; }
+.net-opt:hover { color: var(--ink); }
+.net-opt.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(60, 35, 5, 0.15); }
+.net-opt-testnet.on .dot { background: var(--good); }
+.net-opt-mainnet.on { background: var(--ink); color: #fff; }
+.net-opt-mainnet.on .dot { background: #7ee0a8; }
+@media (max-width: 600px) {
+  .topnav-links .net-switch { order: 0; align-self: flex-start; margin: 12px 16px; }
+  .topnav-links .net-switch a { padding: 6px 14px; border-top: 0; }
+}
