@@ -31,7 +31,12 @@ Three things set it apart:
 
 - Decisions page: [amber-agent-ebon.vercel.app](https://amber-agent-ebon.vercel.app). Read-only: it
   reads the testnet topic from the public mirror node and re-checks every receipt's hash,
-  signature, chain and approvals in your browser. No wallet, no keys.
+  signature, chain and approvals in your browser as soon as it loads. No wallet, no keys.
+- Proof page: [amber-agent-ebon.vercel.app/#/proof](https://amber-agent-ebon.vercel.app/#/proof). Every
+  on-chain claim in this README, testnet and mainnet, with its mirror node record, fetched and
+  checked in your browser. The same list is in [Verify it yourself](#verify-it-yourself).
+- Network: every receipt so far is on **Hedera testnet**. The mainnet vault and receipts topic are
+  set up and have not run a trade yet (see [Mainnet](#mainnet)).
 - Receipts topic (testnet): [0.0.11718389](https://hashscan.io/testnet/topic/0.0.11718389).
 
 ## If the agent key is stolen
@@ -46,11 +51,11 @@ fees and the small x402 data budget (about 5 HBAR on mainnet today). It cannot m
 
 ## First live run with the model (6 Dec 2026)
 
-Receipts #41 to #77 on the testnet topic: 11 decisions by Claude Opus 5.5, 135 s apart,
+Receipts #41 to #80 on the testnet topic: 12 decisions by Claude Opus 5.5, 135 s apart,
 with the x402 data seller switched on.
 
-- The model was asked 11 times whether an extra quote was worth paying for. It bought it
-  0 times and skipped it 11 times. In all 11 of those skips the old volatility rule
+- The model was asked 12 times whether an extra quote was worth paying for. It bought it
+  0 times and skipped it 12 times. In all 12 of those skips the old volatility rule
   would have paid: HBAR was in a full-strength downtrend in a volatile market, and the model judged
   that one quote could not change its decision.
 - It proposed two swaps on its own, 1.5 HBAR into SAUCE each time, under the approval threshold; the policy
@@ -74,6 +79,7 @@ with the x402 data seller switched on.
 | 71 | HOLD | hold, confidence 0.65 | skip (rule: buy) | A single third-party quote would not settle what the allowed token is or how it behaves, so the hold would stand whatever the quote shows. |
 | 74 | ALLOWED | swap 1.5 HBAR, confidence 0.55 | skip (rule: buy) | The quote could cost up to about 14% of this modest trade, and one spot price is unlikely to overturn a full-strength trend over 26 samples. |
 | 77 | SIGNED | follow-up of #74: the swap was executed | | |
+| 80 | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party HBAR/USD quote would not turn a weak, volatile downtrend into a buy signal, so it is not worth the cost. |
 
 The forecast was the same kind on every decision (volatile market, downtrend at full strength),
 so this run does not show the model buying; it shows it declining to pay where the rule would have.
@@ -96,8 +102,10 @@ JavaScript.
 | A refusal is on the record | [topic messages](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages?limit=25), seq 9: `DENY`, "token 0.0.666666 is not in the allowlist"; seq 21: `DENY`, rate limit | decisions page |
 | A real swap after the policy said ALLOWED | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796334250-409489468): `CONTRACTCALL`, `SUCCESS` (receipts seq 17 and 19) | [HashScan](https://hashscan.io/testnet/transaction/1796334253.947785537) |
 | A decision by Claude Opus 5.5, with its data decision and reason inside the signed record | [topic messages](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages?sequencenumber=gte:41&limit=25): label `model:claude-opus-5-5`, `infoPurchase.decidedBy: "model"` | decisions page |
-| A swap the model proposed, executed | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978): `CONTRACTCALL`, `SUCCESS` (receipts #56 and #59) | |
+| A swap the model proposed, executed | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978): `CONTRACTCALL`, `SUCCESS` (receipts #56 and #59) | [HashScan](https://hashscan.io/testnet/transaction/0.0.11718367@1796538934.599520978) |
+| A swap the model proposed, executed | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505): `CONTRACTCALL`, `SUCCESS` (receipts #74 and #77) | [HashScan](https://hashscan.io/testnet/transaction/0.0.11718367@1796539687.605324505) |
 | A paid x402 data call to a seller that is not ours | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.7162784-1796336234-796925415): 1,000,000 tinybar from the agent `0.0.11718367` to `0.0.11716440` (receipts seq 37 and 39) | |
+| Mainnet receipts topic, ready, no admin key, no receipts yet | [topic 0.0.10977539](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539): `admin_key` is `null`; [messages](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages) is empty | [HashScan](https://hashscan.io/mainnet/topic/0.0.10977539) |
 | Mainnet vault: 2 of 2, token associated by co-signature | [account 0.0.10977540](https://mainnet.mirrornode.hedera.com/api/v1/accounts/0.0.10977540), [association](https://mainnet.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796494415-453848000): `TOKENASSOCIATE`, `SUCCESS` | [HashScan](https://hashscan.io/mainnet/account/0.0.10977540) |
 
 Receipts larger than one HCS message are split into chunks; the decisions page joins them and
