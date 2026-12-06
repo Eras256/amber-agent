@@ -68,6 +68,27 @@ const M = MIRROR_API.mainnet;
 export const FIXED_PROOFS: Proof[] = [
   {
     network: "testnet",
+    claim: "Claude's swap ran only when a human co-signed, 2.5 minutes after it was proposed",
+    lookFor: "schedule 0.0.11759639: two signatures; executed_timestamp 1 ns after the second (the human's ScheduleSign)",
+    mirror: `${T}/schedules/0.0.11759639`,
+    explorer: hashscan("testnet", "schedule", "0.0.11759639"),
+    receipts: [122, 125],
+    check: (j) => {
+      const o = obj(j);
+      const sigs = (o.signatures as unknown[] | undefined) ?? [];
+      return sigs.length === 2 && o.executed_timestamp ? "2 signatures, executed" : null;
+    },
+  },
+  {
+    network: "testnet",
+    claim: "That vault's key is 2 of 2: the agent and the human approver",
+    lookFor: "key starts 2a4e0802 (threshold 2) and ends with the approver's key (...c2d3e33a9548efa33b8c)",
+    mirror: `${T}/accounts/0.0.11759529`,
+    explorer: hashscan("testnet", "account", "0.0.11759529"),
+    check: (j) => (keyHex(j).startsWith(THRESHOLD_2) && keyHex(j).endsWith("c2d3e33a9548efa33b8c") ? "threshold key, 2 of 2, human key included" : null),
+  },
+  {
+    network: "testnet",
     claim: "The receipts topic cannot be edited or deleted, and only the agent can write to it",
     lookFor: "admin_key is null; submit_key is the agent's key (035782e4...)",
     mirror: `${T}/topics/0.0.11718389`,
@@ -194,13 +215,30 @@ const isModel = (r: DecisionReceipt) => (r.record.labels ?? []).some((l) => l.st
 export function modelSwapProofs(entries: Entry[], network: Network): Proof[] {
   const out: Proof[] = [];
   let lastAllowed: number | null = null;
+  const waitBySchedule = new Map<string, number>();
   for (const e of entries) {
     const r = e.receipt;
     if (!r || !isModel(r)) continue;
     const outcome = r.record.decision.outcome;
+    const exec = r.record.execution;
     if (outcome === "ALLOWED") lastAllowed = e.sequence;
-    const tx = r.record.execution?.transactionId;
+    if (outcome === "WAIT" && exec?.scheduleId) waitBySchedule.set(exec.scheduleId, e.sequence);
+    const tx = exec?.transactionId;
     if (outcome !== "SIGNED" || !tx) continue;
+    if (exec?.scheduleId) {
+      // Vault mode: the swap was scheduled at the WAIT and run by the network after the human's ScheduleSign.
+      const wait = waitBySchedule.get(exec.scheduleId);
+      out.push({
+        network,
+        claim: "A swap Claude Opus 5.5 proposed, held in the 2-of-2 vault, approved by a human and executed by Hedera",
+        lookFor: "CONTRACTCALL, SUCCESS, scheduled: true",
+        mirror: `${MIRROR_API[network]}/transactions/${mirrorTxId(tx)}?scheduled=true`,
+        explorer: exec.consensusTimestamp ? hashscan(network, "transaction", exec.consensusTimestamp) : null,
+        receipts: wait !== undefined ? [wait, e.sequence] : [e.sequence],
+        check: txCheck("CONTRACTCALL", (t) => t.scheduled === true),
+      });
+      continue;
+    }
     out.push({
       network,
       claim: `A swap Claude Opus 5.5 proposed on its own, allowed by the policy and executed`,
@@ -211,7 +249,8 @@ export function modelSwapProofs(entries: Entry[], network: Network): Proof[] {
       check: txCheck("CONTRACTCALL"),
     });
   }
-  return out;
+  // Newest first: the latest proofs are the strongest.
+  return out.reverse();
 }
 
 /** Runs one proof's check against the live mirror node. */

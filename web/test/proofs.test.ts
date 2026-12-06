@@ -55,3 +55,23 @@ describe("modelSwapProofs", () => {
     expect(proofs[0]!.mirror).toBe("https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978");
   });
 });
+
+describe("modelSwapProofs in vault mode", () => {
+  const entry = (sequence: number, outcome: string, execution?: Record<string, string>): Entry =>
+    ({ sequence, receipt: { record: { labels: ["model:claude-opus-5-5"], decision: { outcome }, execution } } }) as unknown as Entry;
+  it("links a scheduled execution to its WAIT and asks the mirror node for the scheduled transaction", () => {
+    const proofs = modelSwapProofs(
+      [
+        entry(74, "ALLOWED"),
+        entry(122, "WAIT", { scheduleId: "0.0.11759639" }),
+        entry(125, "SIGNED", { scheduleId: "0.0.11759639", transactionId: "0.0.11718367-1796547076-838977415", consensusTimestamp: "1796547236.027072105" }),
+      ],
+      "testnet",
+    );
+    expect(proofs).toHaveLength(1);
+    expect(proofs[0]!.receipts).toEqual([122, 125]);
+    expect(proofs[0]!.mirror).toBe("https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796547076-838977415?scheduled=true");
+    expect(proofs[0]!.check({ transactions: [{ name: "CONTRACTCALL", result: "SUCCESS", scheduled: true }] })).toBeTruthy();
+    expect(proofs[0]!.check({ transactions: [{ name: "SCHEDULECREATE", result: "SUCCESS" }] })).toBeNull();
+  });
+});

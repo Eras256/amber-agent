@@ -27,6 +27,7 @@ import {
   outcomeTone,
   shortHash,
 } from "./format.js";
+import { heroArt, type SealedChip } from "./heroart.js";
 import { hero, howItWorks, REPO_URL, siteFooter, whyItMatters } from "./landing.js";
 import { assembleMessages, type Entry, fetchTopicMessages, type IncompleteMessage } from "./mirror.js";
 import { FIXED_PROOFS, MAINNET, modelSwapProofs, type Proof, runProof } from "./proofs.js";
@@ -689,7 +690,8 @@ function latestThinking(): HTMLElement {
         : h("p", { class: "muted loading" }, "Reading the topic from the mirror node..."),
     );
   }
-  const last = [...state.entries].reverse().find((e) => e.receipt && dataView(e.receipt));
+  // A SIGNED receipt is the execution of an earlier decision: show the decision itself.
+  const last = [...state.entries].reverse().find((e) => e.receipt && e.receipt.record.decision.outcome !== "SIGNED" && dataView(e.receipt));
   if (!last) return wrap(h("p", { class: "muted" }, "No decision by the model on this topic yet."), dataPanel());
   const r = last.receipt!;
   const v = dataView(r)!;
@@ -853,6 +855,47 @@ function proofView(): HTMLElement {
   );
 }
 
+/** Real receipts for the hero animation, one of each kind, from both topics. */
+function sealedChips(): SealedChip[] {
+  if (!state || state.demo || customTopic) return [];
+  const conflicts = conflictingFollowUps(state.entries);
+  const label = (e: Entry): string => {
+    const r = e.receipt!;
+    const o = r.record.decision.outcome;
+    const v = dataView(r);
+    const what =
+      o === "SIGNED" ? "swap executed"
+      : o === "ALLOWED" ? "swap allowed"
+      : o === "DENY" ? "refused by the policy"
+      : o === "WAIT" ? "waits for a human"
+      : o === "HOLD" && v?.choice === "skipped" ? "hold, quote skipped"
+      : o.toLowerCase();
+    const who = modelLabel(r) ? "Claude" : isScripted(r.record.labels) ? "scripted" : "";
+    return `#${e.sequence} ${o} · ${what}${who ? ` · ${who}` : ""}`;
+  };
+  const usable = (entries: Entry[]) =>
+    entries.filter((e) => e.receipt && !(e.receipt.record.labels ?? []).includes("selftest") && !conflicts.has(e.sequence));
+  const latest = (entries: Entry[], outcome: string, preferModel = true): Entry | undefined => {
+    const of = usable(entries).filter((e) => e.receipt!.record.decision.outcome === outcome).reverse();
+    return (preferModel ? of.find((e) => modelLabel(e.receipt!)) : undefined) ?? of[0];
+  };
+  const chip = (e: Entry | undefined, network: "testnet" | "mainnet"): SealedChip | null =>
+    e ? { label: label(e), outcome: e.receipt!.record.decision.outcome, network } : null;
+  const t = state.entries;
+  const m = mainnet?.entries ?? [];
+  return [
+    chip(usable(m).at(-1), "mainnet"),
+    chip(latest(t, "SIGNED"), "testnet"),
+    chip(latest(t, "DENY"), "testnet"),
+    chip(usable(t).at(-1), "testnet"),
+    chip(latest(t, "WAIT"), "testnet"),
+    chip(latest(t, "ALLOWED"), "testnet"),
+  ]
+    .filter((c): c is SealedChip => c !== null)
+    // The newest receipt can also be the newest of its kind: show each receipt once.
+    .filter((c, i, all) => all.findIndex((x) => x.label === c.label) === i);
+}
+
 function mainnetLive(): boolean {
   return !!mainnet && mainnet.entries.some((e) => e.receipt);
 }
@@ -885,9 +928,33 @@ function mainnetSection(): HTMLElement | null {
     h(
       "p",
       { class: "section-lead" },
-      `The same agent, with real funds of its own team, writes to mainnet topic ${MAINNET.topic}. `,
+      `The same agent runs on mainnet with its own funds and writes to topic ${MAINNET.topic}. `,
       `${receipts.length} receipt${receipts.length === 1 ? "" : "s"} so far, ${passed} of ${receipts.length} verified in your browser just now. `,
-      "On mainnet every swap waits for a human signature in the 2-of-2 vault, and paid data is off.",
+      "No mainnet swap yet: every one would have to wait for a human signature in the vault.",
+    ),
+    h(
+      "div",
+      { class: "mainnet-kit" },
+      mainnetFact(
+        "2-of-2 vault",
+        `Account ${MAINNET.vault}: a threshold key of the agent and a human. With the agent key alone, nothing leaves it.`,
+        `https://mainnet-public.mirrornode.hedera.com/api/v1/accounts/${MAINNET.vault}`,
+      ),
+      mainnetFact(
+        "Token associated by both keys",
+        "SAUCE was associated with the vault in a transaction the agent prepared and the human co-signed.",
+        "https://mainnet-public.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796494415-453848000",
+      ),
+      mainnetFact(
+        "Stricter policy",
+        "Every swap waits for a human, at most 0.25 USD per swap and 2 USD per run, one swap per 600 s, paid data off.",
+        `${REPO_URL}/blob/main/agent/src/policy/policy.ts`,
+      ),
+      mainnetFact(
+        "Decisions by Claude",
+        `${receipts.length} so far, each with its reason for skipping the quote; the forecast there was flat, and the model argued differently than on testnet.`,
+        `https://mainnet-public.mirrornode.hedera.com/api/v1/topics/${MAINNET.topic}/messages`,
+      ),
     ),
     h(
       "div",
@@ -909,6 +976,10 @@ function mainnetSection(): HTMLElement | null {
   );
 }
 
+function mainnetFact(title: string, text: string, href: string): HTMLElement {
+  return h("div", { class: "mainnet-fact" }, h("strong", {}, title), h("span", {}, text), ext(href, "See the record"));
+}
+
 async function loadMainnet(): Promise<void> {
   if (customTopic) return;
   try {
@@ -921,7 +992,7 @@ async function loadMainnet(): Promise<void> {
 }
 
 function homeView(): HTMLElement {
-  return h("main", { class: "home" }, hero(mainnetLive()), liveStats(), mainnetSection(), latestThinking(), everyOutcome(), howItWorks(), whyItMatters(), proofSection(false), liveProof());
+  return h("main", { class: "home" }, hero(mainnetLive(), heroArt(sealedChips())), liveStats(), mainnetSection(), latestThinking(), everyOutcome(), howItWorks(), whyItMatters(), proofSection(false), liveProof());
 }
 
 /** Edit a copy of the receipt in this browser and run the same verification on it. Nothing is sent anywhere. */

@@ -8,10 +8,13 @@ import { badge, type Child, ext, h } from "./dom.js";
 export const REPO_URL = "https://github.com/Eras256/amber-agent";
 
 /** mainnetLive: the mainnet topic has at least one receipt (read from the mirror node, never assumed). */
-export function hero(mainnetLive = false): HTMLElement {
+export function hero(mainnetLive = false, art: HTMLElement | null = null): HTMLElement {
   return h(
     "section",
-    { class: "hero" },
+    { class: `hero${art ? " has-art" : ""}` },
+    h(
+      "div",
+      { class: "hero-copy" },
     h(
       "p",
       { class: "eyebrow" },
@@ -34,6 +37,8 @@ export function hero(mainnetLive = false): HTMLElement {
       h("a", { href: "#/decisions", class: "btn ghost" }, "All decisions"),
       ext(REPO_URL, "Code on GitHub", { class: "btn ghost" }),
     ),
+    ),
+    art,
   );
 }
 
@@ -137,8 +142,8 @@ export function whyItMatters(): HTMLElement {
       card(
         "Approval that Hedera enforces",
         "A 2-of-2 key list and a scheduled transaction, with no contract of ours: with the agent key alone a " +
-          "trade can be scheduled but not executed. The mainnet vault 0.0.10977540 uses the same key; the flow is " +
-          "proven on testnet with schedule 0.0.11740724, and on mainnet every swap must wait for it.",
+          "trade can be scheduled but not executed. On testnet, Claude proposed a swap (#122); a human co-signed it " +
+          "2.5 minutes later and Hedera ran it 1 ns after that signature (#125). On mainnet every swap must wait for it.",
       ),
       card(
         "Verify it in your browser",
