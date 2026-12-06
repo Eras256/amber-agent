@@ -142,8 +142,9 @@ export function whyItMatters(): HTMLElement {
       card(
         "Approval that Hedera enforces",
         "A 2-of-2 key list and a scheduled transaction, with no contract of ours: with the agent key alone a " +
-          "trade can be scheduled but not executed. On testnet, Claude proposed a swap (#122); a human co-signed it " +
-          "2.5 minutes later and Hedera ran it 1 ns after that signature (#125). On mainnet every swap must wait for it.",
+          "trade can be scheduled but not executed. On mainnet, Claude's first swap waited in the vault until a human " +
+          "co-signed it, and Hedera ran it 1 ns after that signature; on testnet the same happened with a swap a human " +
+          "approved 2.5 minutes after Claude proposed it.",
       ),
       card(
         "Verify it in your browser",

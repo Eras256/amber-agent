@@ -656,19 +656,40 @@ function outcomeChips(): HTMLElement {
   );
 }
 
+/** Link to a receipt on its own network (mainnet receipts open in mainnet mode). */
+function receiptHref(network: Network, seq: number): string {
+  if (network === "mainnet" && !amberMainnetMode) return `/?network=mainnet#/r/${seq}`;
+  if (network === "testnet" && amberMainnetMode) return `/#/r/${seq}`;
+  return `#/r/${seq}`;
+}
+
+type NetEntry = { e: Entry; network: Network; all: Entry[] };
+
+/** Receipts from both of Amber's topics, without self-tests and known conflicting follow-ups. */
+function usableBoth(): NetEntry[] {
+  const out: NetEntry[] = [];
+  const add = (entries: Entry[], network: Network) => {
+    const conflicts = conflictingFollowUps(entries);
+    for (const e of entries) {
+      if (e.receipt && !(e.receipt.record.labels ?? []).includes("selftest") && !conflicts.has(e.sequence)) out.push({ e, network, all: entries });
+    }
+  };
+  if (state) add(state.entries, state.network);
+  if (mainnet && !amberMainnetMode) add(mainnet.entries, "mainnet");
+  return out;
+}
+
+/** The best real example of an outcome: a decision by Claude, mainnet first, newest first. */
+function bestOf(outcome: string): NetEntry | undefined {
+  const of = usableBoth().filter((x) => x.e.receipt!.record.decision.outcome === outcome);
+  const score = (x: NetEntry) => (modelLabel(x.e.receipt!) ? 2 : 0) + (x.network === "mainnet" ? 1 : 0);
+  return [...of].sort((a, b) => score(b) - score(a) || b.e.sequence - a.e.sequence)[0];
+}
+
 /** One real receipt per outcome, so every path (including refusals) can be opened in one click. */
 function everyOutcome(): HTMLElement | null {
   const s = state;
   if (!s || s.demo || customTopic) return null;
-  const conflicts = conflictingFollowUps(s.entries);
-  const usable = s.entries.filter(
-    (e) => e.receipt && !(e.receipt.record.labels ?? []).includes("selftest") && !conflicts.has(e.sequence),
-  );
-  const pick = (outcome: string) => {
-    const of = usable.filter((e) => e.receipt!.record.decision.outcome === outcome);
-    // Prefer a decision by the model; otherwise the latest one.
-    return [...of].reverse().find((e) => modelLabel(e.receipt!)) ?? of[of.length - 1];
-  };
   const blurb: Record<string, string> = {
     ALLOWED: "Within every limit: the policy let it through.",
     SIGNED: "The allowed swap was signed, sent and executed on Hedera.",
@@ -678,14 +699,15 @@ function everyOutcome(): HTMLElement | null {
     MALFORMED: "The model's answer was unusable: recorded, not executed.",
   };
   const cards = Object.keys(blurb)
-    .map((o) => [o, pick(o)] as const)
-    .filter(([, e]) => !!e)
-    .map(([o, e]) => {
-      const r = e!.receipt!;
+    .map((o) => [o, bestOf(o)] as const)
+    .filter(([, x]) => !!x)
+    .map(([o, x]) => {
+      const { e, network, all } = x!;
+      const r = e.receipt!;
       const follow =
         o === "WAIT"
           ? (() => {
-              const st = resolveWait(followUpsByWait(s.entries).get(r.content_sha256)).status;
+              const st = resolveWait(followUpsByWait(all).get(r.content_sha256)).status;
               const parts = waitStatusLine(st);
               // Plain text: the card itself is a link, and links must not nest.
               return parts ? h("span", { class: "outcome-follow" }, h("span", {}, ...parts).textContent ?? "") : null;
@@ -693,13 +715,14 @@ function everyOutcome(): HTMLElement | null {
           : null;
       return h(
         "a",
-        { class: `outcome-card tone-border-${outcomeTone(o)}`, href: `#/r/${e!.sequence}` },
+        { class: `outcome-card tone-border-${outcomeTone(o)}`, href: receiptHref(network, e.sequence) },
         h(
           "span",
           { class: "outcome-card-head" },
           badge(o),
           modelLabel(r) ? h("span", { class: "tag model" }, "CLAUDE") : isScripted(r.record.labels) ? h("span", { class: "tag" }, "SCRIPTED") : null,
-          h("span", { class: "outcome-seq" }, `#${e!.sequence}`),
+          h("span", { class: `net net-${network}` }, network),
+          h("span", { class: "outcome-seq" }, `#${e.sequence}`),
         ),
         h("span", { class: "outcome-blurb" }, blurb[o]!),
         h("span", { class: "outcome-reason" }, r.record.decision.reason ?? ""),
@@ -714,8 +737,8 @@ function everyOutcome(): HTMLElement | null {
     h(
       "p",
       { class: "section-lead" },
-      "Refusals and waits get a signed receipt too, not only the trades. One real receipt per outcome from the testnet topic; " +
-        "click one to open it and verify it. CLAUDE marks a decision by the model, SCRIPTED a pre-written test proposal.",
+      "Refusals and waits get a signed receipt too, not only the trades. One real receipt per outcome, a decision by Claude " +
+        "where there is one, mainnet first; click one to open it and verify it. SCRIPTED marks a pre-written test proposal.",
     ),
     h("div", { class: "outcome-grid" }, ...cards),
     h("p", { class: "more" }, h("a", { href: "#/decisions" }, "Filter all decisions by outcome ->")),
@@ -828,7 +851,13 @@ function liveStats(): HTMLElement {
   const model = all.filter((e) => modelLabel(e.receipt!) && e.receipt!.record.decision.outcome !== "SIGNED").length;
   const signed = all.filter((e) => e.receipt!.record.decision.outcome === "SIGNED").length;
   // Self-test receipts (labeled selftest) exercised the DENY path before the agent ran; they are not refusals.
-  const deniedEntries = s.entries.filter((e) => e.receipt?.record.decision.outcome === "DENY" && !(e.receipt.record.labels ?? []).includes("selftest"));
+  const isDeny = (e: Entry) => e.receipt?.record.decision.outcome === "DENY" && !(e.receipt.record.labels ?? []).includes("selftest");
+  const deniedEntries: { e: Entry; network: Network }[] = [
+    ...(main?.entries ?? []).filter(isDeny).map((e) => ({ e, network: "mainnet" as Network })),
+    ...s.entries.filter(isDeny).map((e) => ({ e, network: s.network })),
+  ];
+  const signedT = s.entries.filter((e) => e.receipt?.record.decision.outcome === "SIGNED").length;
+  const signedM = (main?.entries ?? []).filter((e) => e.receipt?.record.decision.outcome === "SIGNED").length;
   const r = s.report;
   const checks = [...(r?.checks.values() ?? []), ...(main?.report.checks.values() ?? [])];
   const passed = checks.filter((c) => c.ok).length;
@@ -843,7 +872,7 @@ function liveStats(): HTMLElement {
     stat(String(all.length), `signed receipts on HCS${split(tCount(() => true), mCount(() => true))}`),
     stat(String(model), `decisions by Claude Opus 5.5${split(tCount(isModelDecision), mCount(isModelDecision))}`),
     stat(r ? `${passed}/${all.length}` : "...", "verified in your browser just now", r ? (allOk ? "good" : "bad") : ""),
-    stat(String(signed), "swaps executed on Hedera (testnet)"),
+    stat(String(signed), `swaps executed on Hedera${main ? ` (${signedT} testnet + ${signedM} mainnet)` : " (testnet)"}`),
     h(
       "div",
       { class: "stat" },
@@ -852,14 +881,31 @@ function liveStats(): HTMLElement {
         "span",
         { class: "stat-label" },
         "refused by the policy",
-        ...deniedEntries.flatMap((e, i) => [i ? ", " : ": ", h("a", { href: `#/r/${e.sequence}` }, `#${e.sequence}`)]),
+        ...(() => {
+          // One link per network: the first refusal there, with how many there are.
+          const parts: Child[] = [];
+          for (const net of ["mainnet", "testnet"] as const) {
+            const of = deniedEntries.filter((x) => x.network === net);
+            if (!of.length) continue;
+            const byModel = of.filter((x) => modelLabel(x.e.receipt!)).length;
+            parts.push(
+              parts.length ? ", " : ": ",
+              h("a", { href: receiptHref(net, of[0]!.e.sequence) }, `${of.length} on ${net}`),
+              byModel ? ` (${byModel === of.length ? "all" : byModel} by Claude)` : " (scripted)",
+            );
+          }
+          return parts;
+        })(),
       ),
     ),
   );
 }
 
 function allProofs(): Proof[] {
-  const swaps = state && !state.demo ? modelSwapProofs(state.entries, state.network) : [];
+  const swaps = [
+    ...(mainnet && !amberMainnetMode ? modelSwapProofs(mainnet.entries, "mainnet") : []),
+    ...(state && !state.demo ? modelSwapProofs(state.entries, state.network) : []),
+  ];
   const fixed = FIXED_PROOFS;
   // Model swaps first: they are the newest and the ones the model made.
   return [...swaps, ...fixed];
@@ -898,7 +944,7 @@ function proofRow(p: Proof): HTMLElement {
         { class: "proof-links" },
         ext(p.mirror, "Mirror node JSON"),
         p.explorer ? ext(p.explorer, "HashScan") : null,
-        ...(p.receipts ?? []).map((n) => h("a", { href: `#/r/${n}` }, `Receipt #${n}`)),
+        ...(p.receipts ?? []).map((n) => h("a", { href: receiptHref(p.network, n) }, `Receipt #${n}`)),
       ),
     ),
     status,
@@ -973,12 +1019,13 @@ function sealedChips(): SealedChip[] {
   const t = state.entries;
   const m = mainnet?.entries ?? [];
   return [
+    // The best example of each kind from either network (Claude first, mainnet first), then the newest receipts.
+    ...["SIGNED", "DENY", "WAIT", "HOLD", "ALLOWED"].map((o) => {
+      const x = bestOf(o);
+      return x ? chip(x.e, x.network) : null;
+    }),
     chip(usable(m).at(-1), "mainnet"),
-    chip(latest(t, "SIGNED"), "testnet"),
-    chip(latest(t, "DENY"), "testnet"),
     chip(usable(t).at(-1), "testnet"),
-    chip(latest(t, "WAIT"), "testnet"),
-    chip(latest(t, "ALLOWED"), "testnet"),
   ]
     .filter((c): c is SealedChip => c !== null)
     // The newest receipt can also be the newest of its kind: show each receipt once.
@@ -1019,7 +1066,7 @@ function mainnetSection(): HTMLElement | null {
       { class: "section-lead" },
       `The same agent runs on mainnet with its own funds and writes to topic ${MAINNET.topic}. `,
       `${receipts.length} receipt${receipts.length === 1 ? "" : "s"} so far, ${passed} of ${receipts.length} verified in your browser just now. `,
-      "No mainnet swap yet: every one would have to wait for a human signature in the vault.",
+      ...mainnetSwapStory(m.entries),
     ),
     h(
       "div",
@@ -1041,7 +1088,7 @@ function mainnetSection(): HTMLElement | null {
       ),
       mainnetFact(
         "Decisions by Claude",
-        `${receipts.length} so far, each with its reason for skipping the quote; the forecast there was flat, and the model argued differently than on testnet.`,
+        `${receipts.filter((e) => modelLabel(e.receipt!) && e.receipt!.record.decision.outcome !== "SIGNED").length} so far, each with its reason for the paid quote, and every refusal and approval in between.`,
         `https://mainnet-public.mirrornode.hedera.com/api/v1/topics/${MAINNET.topic}/messages`,
       ),
     ),
@@ -1063,6 +1110,22 @@ function mainnetSection(): HTMLElement | null {
       ext(hashscanTopicUrl("mainnet", MAINNET.topic), "Topic on HashScan"),
     ),
   );
+}
+
+/** The first mainnet swap, told from its receipts: proposed (WAIT), co-signed, executed (SIGNED). */
+function mainnetSwapStory(entries: Entry[]): Child[] {
+  const signed = entries.find((e) => e.receipt?.record.decision.outcome === "SIGNED" && e.receipt.record.execution?.scheduleId);
+  if (!signed) return ["No mainnet swap yet: every one would have to wait for a human signature in the vault."];
+  const sched = signed.receipt!.record.execution!.scheduleId!;
+  const wait = entries.find((e) => e.receipt?.record.decision.outcome === "WAIT" && e.receipt.record.execution?.scheduleId === sched);
+  const deny = entries.find((e) => e.receipt?.record.decision.outcome === "DENY" && modelLabel(e.receipt));
+  return [
+    "Its first mainnet swap: Claude proposed it",
+    wait ? [" (", h("a", { href: receiptHref("mainnet", wait.sequence) }, `#${wait.sequence}`), ")"] : "",
+    ", the vault held it, a human co-signed, and Hedera ran it",
+    [" (", h("a", { href: receiptHref("mainnet", signed.sequence) }, `#${signed.sequence}`), ")."],
+    deny ? [" When Claude wanted another one seconds later, the policy refused it (", h("a", { href: receiptHref("mainnet", deny.sequence) }, `#${deny.sequence}`), ")."] : "",
+  ].flat() as Child[];
 }
 
 function mainnetFact(title: string, text: string, href: string): HTMLElement {
