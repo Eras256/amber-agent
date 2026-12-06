@@ -3,7 +3,7 @@
 // All untrusted text goes through textContent (never innerHTML).
 
 import "./style.css";
-import { contentHash, type DecisionReceipt, verifyReceipt } from "../../agent/src/receipt/receipt.js";
+import { contentHash, type DecisionReceipt, STATEMENT_PREFIX, verifyReceipt } from "../../agent/src/receipt/receipt.js";
 import { KNOWN_CAUSES } from "./annotations.js";
 import { dataStats, type DataView, dataView } from "./datavalue.js";
 import {
@@ -49,6 +49,8 @@ type State = {
   topicId: string;
   agentAccount: string | null;
   demo: boolean;
+  /** true when the visitor opened another topic with ?topic= (their own run). */
+  custom: boolean;
   entries: Entry[];
   incomplete: IncompleteMessage[];
   report: Report | null;
@@ -58,6 +60,9 @@ type State = {
 const app = document.getElementById("app")!;
 let state: State | null = null;
 let loadError: string | null = null;
+let customTopic = false;
+/** Results of the "try to fake this receipt" buttons, per receipt sequence. */
+const tamperResults = new Map<number, { label: string; problems: string[] }>();
 /** Live mirror-node check of each proof, keyed by its mirror URL: undefined = not started, "pending", a confirmation, or null. */
 const proofResults = new Map<string, string | null | "pending">();
 
@@ -84,11 +89,17 @@ function section(title: string, ...body: Child[]): HTMLElement {
 async function load(): Promise<void> {
   // Name each key: passing import.meta.env whole makes Vite inline every
   // VITE_* variable of the build (including ones the host injects).
+  // ?topic=0.0.x (and optionally &network=mainnet, &agent=0.0.y) opens any receipts topic with the
+  // same verification: a judge who ran the agent with their own account can check their own receipts.
+  const q = new URLSearchParams(location.search);
+  const custom = q.get("topic");
+  if (custom && !/^0\.0\.\d+$/.test(custom)) throw new Error(`?topic= must look like 0.0.12345 (got ${custom})`);
   const cfg = readConfig({
-    VITE_AMBER_NETWORK: import.meta.env.VITE_AMBER_NETWORK,
-    VITE_AMBER_TOPIC_ID: import.meta.env.VITE_AMBER_TOPIC_ID,
-    VITE_AMBER_AGENT_ACCOUNT: import.meta.env.VITE_AMBER_AGENT_ACCOUNT,
+    VITE_AMBER_NETWORK: custom ? (q.get("network") ?? "testnet") : import.meta.env.VITE_AMBER_NETWORK,
+    VITE_AMBER_TOPIC_ID: custom ?? import.meta.env.VITE_AMBER_TOPIC_ID,
+    VITE_AMBER_AGENT_ACCOUNT: custom ? (q.get("agent") ?? undefined) : import.meta.env.VITE_AMBER_AGENT_ACCOUNT,
   });
+  customTopic = !!custom;
   if (cfg.topicId) {
     const messages = await fetchTopicMessages(cfg.mirror, cfg.topicId);
     const { entries, incomplete } = assembleMessages(messages);
@@ -97,6 +108,7 @@ async function load(): Promise<void> {
       topicId: cfg.topicId,
       agentAccount: cfg.agentAccount,
       demo: false,
+      custom: !!custom,
       entries,
       incomplete,
       report: null,
@@ -114,6 +126,7 @@ async function load(): Promise<void> {
       topicId: fx.topicId,
       agentAccount: fx.agentAccount,
       demo: true,
+      custom: false,
       entries,
       incomplete,
       report: null,
@@ -145,7 +158,12 @@ function topNav(): HTMLElement {
     h(
       "div",
       { class: "topnav-links" },
-      h("span", { class: "net-pill", title: "The receipts this page reads are on Hedera testnet. The mainnet vault and topic are set up; see Proof." }, h("span", { class: "dot", "aria-hidden": "true" }), "Receipts on Hedera testnet"),
+      h(
+        "span",
+        { class: `net-pill${state?.network === "mainnet" ? " mainnet" : ""}`, title: customTopic ? "You opened another topic with ?topic=." : "The receipts this page reads are on Hedera testnet. The mainnet vault and topic are set up; see Proof." },
+        h("span", { class: "dot", "aria-hidden": "true" }),
+        `${customTopic ? "Your topic" : "Receipts"} on Hedera ${state?.network ?? "testnet"}`,
+      ),
       h("a", { href: "#/decisions" }, "Decisions"),
       h("a", { href: "#/proof" }, "Proof"),
       ext(REPO_URL, "GitHub"),
@@ -176,6 +194,16 @@ function sourceLine(): HTMLElement | null {
       s.agentAccount ? " - agent account " : "",
       s.agentAccount ? mono(s.agentAccount) : "",
     ),
+    s.custom
+      ? h(
+          "p",
+          { class: "notice" },
+          `You opened topic ${s.topicId} with ?topic=. The same checks run on it, in your browser`,
+          s.agentAccount ? "." : " (add &agent=0.0.x to also check who paid for each message).",
+          " ",
+          h("a", { href: "/" }, "Back to Amber's topic"),
+        )
+      : null,
     s.demo
       ? h(
           "p",
@@ -195,6 +223,8 @@ function summary(): HTMLElement {
   let verdict: HTMLElement;
   if (!r) {
     verdict = h("span", { class: "verdict pending" }, "Not verified yet");
+  } else if (receipts === 0) {
+    verdict = h("span", { class: "verdict pending" }, "No receipts on this topic yet");
   } else if (r.ok) {
     verdict = h("span", { class: "verdict pass" }, `PASS - all ${receipts} receipts checked in your browser just now: hashes, signatures and chain links`);
   } else {
@@ -700,6 +730,69 @@ function homeView(): HTMLElement {
   return h("main", { class: "home" }, hero(), liveStats(), latestThinking(), howItWorks(), whyItMatters(), proofSection(false), liveProof());
 }
 
+/** Edit a copy of the receipt in this browser and run the same verification on it. Nothing is sent anywhere. */
+function tamperPanel(e: Entry & { receipt: DecisionReceipt }): HTMLElement {
+  const res = tamperResults.get(e.sequence);
+  const btn = (id: string, label: string) => h("button", { type: "button", class: "btn ghost small", "data-tamper": id }, label);
+  return h(
+    "div",
+    { class: "tamper" },
+    h("h2", {}, "Try to fake this receipt"),
+    h(
+      "p",
+      { class: "muted small-note" },
+      "Each button edits a copy of this receipt in your browser, then runs the same check as above. Nothing is sent anywhere.",
+    ),
+    h(
+      "div",
+      { class: "tamper-actions" },
+      btn("amount", "Change the amount to 1,000 HBAR"),
+      btn("reason", "Change the reason"),
+      btn("rehash", "Change it and recompute the hash too"),
+    ),
+    res
+      ? h(
+          "div",
+          { class: `tamper-result ${res.problems.length ? "caught" : "missed"}` },
+          h("strong", {}, res.problems.length ? `Caught: ${res.label}` : `Not caught: ${res.label}`),
+          h("ul", {}, ...res.problems.map((p) => h("li", {}, p))),
+        )
+      : null,
+    h(
+      "p",
+      { class: "muted small-note" },
+      "A receipt re-signed with a different key would pass this check on its own, but it would show a second signer and break the chain link of the receipt after it; the Verify all check on the decisions page reports both.",
+    ),
+  );
+}
+
+function runTamper(seq: number, kind: string): void {
+  const e = state?.entries.find((x) => x.sequence === seq);
+  if (!e?.receipt) return;
+  const forged = structuredClone(e.receipt) as DecisionReceipt;
+  let label = "";
+  if (kind === "amount") {
+    forged.record.intent.amount = "100000000000";
+    label = "amount changed to 1,000 HBAR";
+  } else if (kind === "reason") {
+    forged.record.decision.reason = "approved by the owner";
+    label = 'reason changed to "approved by the owner"';
+  } else {
+    forged.record.intent.amount = "100000000000";
+    forged.content_sha256 = contentHash(forged.record);
+    forged.agent.statement = STATEMENT_PREFIX + forged.content_sha256;
+    label = "amount changed, hash and statement recomputed to match";
+  }
+  let problems: string[];
+  try {
+    problems = verifyReceipt(forged).problems;
+  } catch (err) {
+    problems = [`could not be checked: ${(err as Error).message}`];
+  }
+  tamperResults.set(seq, { label, problems });
+  render();
+}
+
 function problemsOf(c: EntryCheck): string[] {
   const out = [...c.receipt.problems];
   if (c.link === "broken") out.push("record.prev does not point at the previous receipt on the topic");
@@ -871,6 +964,7 @@ function detailView(seq: number): HTMLElement {
         : null,
     ),
     verifyPanel(withReceipt),
+    tamperPanel(withReceipt),
     h(
       "div",
       { class: "grid" },
@@ -995,6 +1089,11 @@ function render(): void {
   app.replaceChildren(topNav(), view, siteFooter(topicLink()));
   for (const id of ["verify-all", "verify-one"]) {
     document.getElementById(id)?.addEventListener("click", runVerify);
+  }
+  if (route.view === "receipt") {
+    for (const b of document.querySelectorAll<HTMLButtonElement>("[data-tamper]")) {
+      b.addEventListener("click", () => runTamper(route.sequence, b.dataset.tamper ?? ""));
+    }
   }
 }
 

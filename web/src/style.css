@@ -249,3 +249,15 @@ td.outcome .tag { margin-left: 6px; }
   .topnav-links { gap: 12px; flex-wrap: wrap; font-size: 14px; }
   .hero::before { display: none; }
 }
+
+/* ---------- try to fake a receipt; another topic ---------- */
+.net-pill.mainnet { color: #fff; background: var(--ink); border-color: var(--ink); }
+.net-pill.mainnet .dot { background: #7ee0a8; }
+.btn.small { font-size: 14px; padding: 8px 14px; cursor: pointer; font-family: inherit; }
+.tamper { background: var(--card); border: 1px dashed #d9cfc1; border-radius: 10px; padding: 16px; margin: 0 0 18px; }
+.tamper h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 6px; }
+.tamper-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.tamper-result { border-radius: 8px; padding: 10px 14px; margin: 6px 0 10px; font-size: 14px; }
+.tamper-result ul { margin: 6px 0 0; padding-left: 20px; }
+.tamper-result.caught { background: var(--good-soft); color: #14532d; }
+.tamper-result.missed { background: var(--bad-soft); color: var(--bad); }
