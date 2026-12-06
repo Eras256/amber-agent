@@ -3,7 +3,7 @@
 // All untrusted text goes through textContent (never innerHTML).
 
 import "./style.css";
-import { contentHash, type DecisionReceipt, verifyReceipt } from "../../agent/src/receipt/receipt.js";
+import { contentHash, type DecisionReceipt, STATEMENT_PREFIX, verifyReceipt } from "../../agent/src/receipt/receipt.js";
 import { KNOWN_CAUSES } from "./annotations.js";
 import { dataStats, type DataView, dataView } from "./datavalue.js";
 import {
@@ -28,6 +28,7 @@ import {
 } from "./format.js";
 import { hero, howItWorks, REPO_URL, siteFooter, whyItMatters } from "./landing.js";
 import { assembleMessages, type Entry, fetchTopicMessages, type IncompleteMessage } from "./mirror.js";
+import { FIXED_PROOFS, modelSwapProofs, type Proof, runProof } from "./proofs.js";
 import { parseRoute } from "./routes.js";
 import {
   type Conflict,
@@ -48,6 +49,8 @@ type State = {
   topicId: string;
   agentAccount: string | null;
   demo: boolean;
+  /** true when the visitor opened another topic with ?topic= (their own run). */
+  custom: boolean;
   entries: Entry[];
   incomplete: IncompleteMessage[];
   report: Report | null;
@@ -57,6 +60,11 @@ type State = {
 const app = document.getElementById("app")!;
 let state: State | null = null;
 let loadError: string | null = null;
+let customTopic = false;
+/** Results of the "try to fake this receipt" buttons, per receipt sequence. */
+const tamperResults = new Map<number, { label: string; problems: string[] }>();
+/** Live mirror-node check of each proof, keyed by its mirror URL: undefined = not started, "pending", a confirmation, or null. */
+const proofResults = new Map<string, string | null | "pending">();
 
 // ---------- small view helpers ----------
 
@@ -81,11 +89,17 @@ function section(title: string, ...body: Child[]): HTMLElement {
 async function load(): Promise<void> {
   // Name each key: passing import.meta.env whole makes Vite inline every
   // VITE_* variable of the build (including ones the host injects).
+  // ?topic=0.0.x (and optionally &network=mainnet, &agent=0.0.y) opens any receipts topic with the
+  // same verification: a judge who ran the agent with their own account can check their own receipts.
+  const q = new URLSearchParams(location.search);
+  const custom = q.get("topic");
+  if (custom && !/^0\.0\.\d+$/.test(custom)) throw new Error(`?topic= must look like 0.0.12345 (got ${custom})`);
   const cfg = readConfig({
-    VITE_AMBER_NETWORK: import.meta.env.VITE_AMBER_NETWORK,
-    VITE_AMBER_TOPIC_ID: import.meta.env.VITE_AMBER_TOPIC_ID,
-    VITE_AMBER_AGENT_ACCOUNT: import.meta.env.VITE_AMBER_AGENT_ACCOUNT,
+    VITE_AMBER_NETWORK: custom ? (q.get("network") ?? "testnet") : import.meta.env.VITE_AMBER_NETWORK,
+    VITE_AMBER_TOPIC_ID: custom ?? import.meta.env.VITE_AMBER_TOPIC_ID,
+    VITE_AMBER_AGENT_ACCOUNT: custom ? (q.get("agent") ?? undefined) : import.meta.env.VITE_AMBER_AGENT_ACCOUNT,
   });
+  customTopic = !!custom;
   if (cfg.topicId) {
     const messages = await fetchTopicMessages(cfg.mirror, cfg.topicId);
     const { entries, incomplete } = assembleMessages(messages);
@@ -94,6 +108,7 @@ async function load(): Promise<void> {
       topicId: cfg.topicId,
       agentAccount: cfg.agentAccount,
       demo: false,
+      custom: !!custom,
       entries,
       incomplete,
       report: null,
@@ -111,6 +126,7 @@ async function load(): Promise<void> {
       topicId: fx.topicId,
       agentAccount: fx.agentAccount,
       demo: true,
+      custom: false,
       entries,
       incomplete,
       report: null,
@@ -142,7 +158,14 @@ function topNav(): HTMLElement {
     h(
       "div",
       { class: "topnav-links" },
+      h(
+        "span",
+        { class: `net-pill${state?.network === "mainnet" ? " mainnet" : ""}`, title: customTopic ? "You opened another topic with ?topic=." : "The receipts this page reads are on Hedera testnet. The mainnet vault and topic are set up; see Proof." },
+        h("span", { class: "dot", "aria-hidden": "true" }),
+        `${customTopic ? "Your topic" : "Receipts"} on Hedera ${state?.network ?? "testnet"}`,
+      ),
       h("a", { href: "#/decisions" }, "Decisions"),
+      h("a", { href: "#/proof" }, "Proof"),
       ext(REPO_URL, "GitHub"),
     ),
   );
@@ -171,6 +194,16 @@ function sourceLine(): HTMLElement | null {
       s.agentAccount ? " - agent account " : "",
       s.agentAccount ? mono(s.agentAccount) : "",
     ),
+    s.custom
+      ? h(
+          "p",
+          { class: "notice" },
+          `You opened topic ${s.topicId} with ?topic=. The same checks run on it, in your browser`,
+          s.agentAccount ? "." : " (add &agent=0.0.x to also check who paid for each message).",
+          " ",
+          h("a", { href: "/" }, "Back to Amber's topic"),
+        )
+      : null,
     s.demo
       ? h(
           "p",
@@ -190,8 +223,10 @@ function summary(): HTMLElement {
   let verdict: HTMLElement;
   if (!r) {
     verdict = h("span", { class: "verdict pending" }, "Not verified yet");
+  } else if (receipts === 0) {
+    verdict = h("span", { class: "verdict pending" }, "No receipts on this topic yet");
   } else if (r.ok) {
-    verdict = h("span", { class: "verdict pass" }, `PASS - ${receipts} receipts, hashes, signatures and chain all check out`);
+    verdict = h("span", { class: "verdict pass" }, `PASS - all ${receipts} receipts checked in your browser just now: hashes, signatures and chain links`);
   } else {
     const parts = [
       failed ? `${failed} receipt${failed === 1 ? "" : "s"} failed` : "",
@@ -216,6 +251,12 @@ function statusCell(check: EntryCheck | undefined): HTMLElement {
     { class: `status ${check.ok ? "pass" : "fail"}`, title: problemsOf(check).join("\n") || "all checks pass" },
     check.ok ? "PASS" : "FAIL",
   );
+}
+
+/** "claude-opus-5-5" when a live model made the proposal (label model:<id>), else null. */
+function modelLabel(r: DecisionReceipt): string | null {
+  const l = (r.record.labels ?? []).find((x) => x.startsWith("model:"));
+  return l ? l.slice("model:".length) : null;
 }
 
 function scriptedTag(): HTMLElement {
@@ -425,6 +466,7 @@ function decisionsTable(entries: Entry[]): HTMLElement {
         { class: "outcome" },
         r ? badge(r.record.decision.outcome) : h("span", { class: "badge tone-neutral" }, "NOT A RECEIPT"),
         r && isScripted(r.record.labels) ? scriptedTag() : null,
+        r && modelLabel(r) ? h("span", { class: "tag model", title: `Proposed by ${modelLabel(r)}, a live model call` }, "CLAUDE") : null,
       ),
       h(
         "td",
@@ -437,7 +479,7 @@ function decisionsTable(entries: Entry[]): HTMLElement {
         r ? (r.record.decision.reason ?? "-") : (e.error ?? ""),
         r ? executionLine(r, "small") : null,
         r ? approvalLine(r, e.sequence, approvals, conflicts) : null,
-        r && dataView(r) ? h("span", { class: "data-line" }, dataText(dataView(r)!)) : null,
+        r && dataView(r) && r.record.decision.outcome !== "SIGNED" ? h("span", { class: "data-line" }, dataText(dataView(r)!)) : null,
       ),
       statusCell(check),
       h("td", {}, s.demo ? h("span", { class: "muted" }, "demo") : ext(hashscanMessageUrl(s.network, e.consensusTimestamp), "HashScan")),
@@ -573,8 +615,182 @@ function latestThinking(): HTMLElement {
   );
 }
 
+/** Live counts under the hero, all recomputed from the topic in this browser. */
+function liveStats(): HTMLElement {
+  const s = state;
+  const stat = (value: string, label: string, tone = "") =>
+    h("div", { class: `stat ${tone}` }, h("span", { class: "stat-value" }, value), h("span", { class: "stat-label" }, label));
+  if (!s) {
+    return h("section", { class: "stats", "aria-busy": "true" }, stat("...", "receipts on HCS"), stat("...", "decisions by Claude"), stat("...", "verified in your browser"), stat("...", "swaps executed"), stat("...", "refused by the policy"));
+  }
+  const receipts = s.entries.filter((e) => e.receipt);
+  const model = receipts.filter((e) => modelLabel(e.receipt!) && e.receipt!.record.decision.outcome !== "SIGNED").length;
+  const signed = receipts.filter((e) => e.receipt!.record.decision.outcome === "SIGNED").length;
+  // Self-test receipts (labeled selftest) exercised the DENY path before the agent ran; they are not refusals.
+  const denied = receipts.filter((e) => e.receipt!.record.decision.outcome === "DENY" && !(e.receipt!.record.labels ?? []).includes("selftest")).length;
+  const r = s.report;
+  const passed = r ? [...r.checks.values()].filter((c) => c.ok).length : 0;
+  return h(
+    "section",
+    { class: "stats" },
+    stat(String(receipts.length), "signed receipts on HCS"),
+    stat(String(model), "decisions by Claude Opus 5.5"),
+    stat(r ? `${passed}/${receipts.length}` : "...", "verified in your browser", r ? (r.ok ? "good" : "bad") : ""),
+    stat(String(signed), "swaps executed on Hedera"),
+    stat(String(denied), "refused by the policy"),
+  );
+}
+
+function allProofs(): Proof[] {
+  const swaps = state && !state.demo ? modelSwapProofs(state.entries, state.network) : [];
+  const fixed = FIXED_PROOFS;
+  // Model swaps first: they are the newest and the ones the model made.
+  return [...swaps, ...fixed];
+}
+
+function startProofChecks(proofs: Proof[]): void {
+  for (const p of proofs) {
+    if (proofResults.has(p.mirror)) continue;
+    proofResults.set(p.mirror, "pending");
+    runProof(p).then((res) => {
+      proofResults.set(p.mirror, res);
+      render();
+    });
+  }
+}
+
+function proofRow(p: Proof): HTMLElement {
+  const res = proofResults.get(p.mirror);
+  const status =
+    res === undefined || res === "pending"
+      ? h("span", { class: "check pending" }, "checking the mirror node...")
+      : res
+        ? h("span", { class: "check pass" }, `Confirmed just now: ${res}`)
+        : h("span", { class: "check fail" }, "Could not confirm from the mirror node");
+  return h(
+    "li",
+    { class: "proof" },
+    h("span", { class: `net net-${p.network}` }, p.network),
+    h(
+      "div",
+      { class: "proof-body" },
+      h("strong", {}, p.claim),
+      h("span", { class: "proof-look" }, "Look for: ", p.lookFor),
+      h(
+        "span",
+        { class: "proof-links" },
+        ext(p.mirror, "Mirror node JSON"),
+        p.explorer ? ext(p.explorer, "HashScan") : null,
+        ...(p.receipts ?? []).map((n) => h("a", { href: `#/r/${n}` }, `Receipt #${n}`)),
+      ),
+    ),
+    status,
+  );
+}
+
+/** Every on-chain claim, with its public record, re-checked live in the browser. */
+function proofSection(full: boolean): HTMLElement {
+  const proofs = allProofs();
+  startProofChecks(proofs);
+  const confirmed = proofs.filter((p) => { const r = proofResults.get(p.mirror); return r && r !== "pending"; }).length;
+  const shown = full ? proofs : proofs.slice(0, 6);
+  return h(
+    "section",
+    { class: "band proofs", id: "proof" },
+    h("h2", { class: "section-title" }, "Check every claim yourself"),
+    h(
+      "p",
+      { class: "section-lead" },
+      "Each claim below links to the public Hedera record that proves it. This page fetched every one from the " +
+        `mirror node just now and checked it: ${confirmed} of ${proofs.length} confirmed. ` +
+        "The receipts are on testnet; the mainnet vault and topic are set up and have not run a trade yet.",
+    ),
+    h("ol", { class: "proof-list" }, ...shown.map(proofRow)),
+    full ? null : h("p", { class: "more" }, h("a", { href: "#/proof" }, `All ${proofs.length} proofs, testnet and mainnet ->`)),
+  );
+}
+
+function proofView(): HTMLElement {
+  return h(
+    "main",
+    { class: "page" },
+    h("h1", { class: "page-title" }, "Proof"),
+    h(
+      "p",
+      { class: "source" },
+      "Every link is a public mirror node record: no account and no JavaScript needed to read it. The receipts themselves are checked on the ",
+      h("a", { href: "#/decisions" }, "decisions page"),
+      ".",
+    ),
+    proofSection(true),
+  );
+}
+
 function homeView(): HTMLElement {
-  return h("main", { class: "home" }, hero(), latestThinking(), howItWorks(), whyItMatters(), liveProof());
+  return h("main", { class: "home" }, hero(), liveStats(), latestThinking(), howItWorks(), whyItMatters(), proofSection(false), liveProof());
+}
+
+/** Edit a copy of the receipt in this browser and run the same verification on it. Nothing is sent anywhere. */
+function tamperPanel(e: Entry & { receipt: DecisionReceipt }): HTMLElement {
+  const res = tamperResults.get(e.sequence);
+  const btn = (id: string, label: string) => h("button", { type: "button", class: "btn ghost small", "data-tamper": id }, label);
+  return h(
+    "div",
+    { class: "tamper" },
+    h("h2", {}, "Try to fake this receipt"),
+    h(
+      "p",
+      { class: "muted small-note" },
+      "Each button edits a copy of this receipt in your browser, then runs the same check as above. Nothing is sent anywhere.",
+    ),
+    h(
+      "div",
+      { class: "tamper-actions" },
+      btn("amount", "Change the amount to 1,000 HBAR"),
+      btn("reason", "Change the reason"),
+      btn("rehash", "Change it and recompute the hash too"),
+    ),
+    res
+      ? h(
+          "div",
+          { class: `tamper-result ${res.problems.length ? "caught" : "missed"}` },
+          h("strong", {}, res.problems.length ? `Caught: ${res.label}` : `Not caught: ${res.label}`),
+          h("ul", {}, ...res.problems.map((p) => h("li", {}, p))),
+        )
+      : null,
+    h(
+      "p",
+      { class: "muted small-note" },
+      "A receipt re-signed with a different key would pass this check on its own, but it would show a second signer and break the chain link of the receipt after it; the Verify all check on the decisions page reports both.",
+    ),
+  );
+}
+
+function runTamper(seq: number, kind: string): void {
+  const e = state?.entries.find((x) => x.sequence === seq);
+  if (!e?.receipt) return;
+  const forged = structuredClone(e.receipt) as DecisionReceipt;
+  let label = "";
+  if (kind === "amount") {
+    forged.record.intent.amount = "100000000000";
+    label = "amount changed to 1,000 HBAR";
+  } else if (kind === "reason") {
+    forged.record.decision.reason = "approved by the owner";
+    label = 'reason changed to "approved by the owner"';
+  } else {
+    forged.record.intent.amount = "100000000000";
+    forged.content_sha256 = contentHash(forged.record);
+    forged.agent.statement = STATEMENT_PREFIX + forged.content_sha256;
+    label = "amount changed, hash and statement recomputed to match";
+  }
+  let problems: string[];
+  try {
+    problems = verifyReceipt(forged).problems;
+  } catch (err) {
+    problems = [`could not be checked: ${(err as Error).message}`];
+  }
+  tamperResults.set(seq, { label, problems });
+  render();
 }
 
 function problemsOf(c: EntryCheck): string[] {
@@ -748,6 +964,7 @@ function detailView(seq: number): HTMLElement {
         : null,
     ),
     verifyPanel(withReceipt),
+    tamperPanel(withReceipt),
     h(
       "div",
       { class: "grid" },
@@ -856,6 +1073,8 @@ function render(): void {
   let view: HTMLElement;
   if (route.view === "home") {
     view = homeView();
+  } else if (route.view === "proof") {
+    view = proofView();
   } else if (!state) {
     view = h(
       "main",
@@ -871,6 +1090,11 @@ function render(): void {
   for (const id of ["verify-all", "verify-one"]) {
     document.getElementById(id)?.addEventListener("click", runVerify);
   }
+  if (route.view === "receipt") {
+    for (const b of document.querySelectorAll<HTMLButtonElement>("[data-tamper]")) {
+      b.addEventListener("click", () => runTamper(route.sequence, b.dataset.tamper ?? ""));
+    }
+  }
 }
 
 window.addEventListener("hashchange", () => {
@@ -880,7 +1104,8 @@ window.addEventListener("hashchange", () => {
 
 // The landing renders at once; the live parts fill in when the topic is read.
 render();
-load().then(render, (err: unknown) => {
+// Verify as soon as the topic is read: the visitor should not have to press anything to see PASS.
+load().then(runVerify, (err: unknown) => {
   loadError = (err as Error).message;
   render();
 });

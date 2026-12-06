@@ -31,26 +31,72 @@ Three things set it apart:
 
 - Decisions page: [amber-agent-ebon.vercel.app](https://amber-agent-ebon.vercel.app). Read-only: it
   reads the testnet topic from the public mirror node and re-checks every receipt's hash,
-  signature, chain and approvals in your browser. No wallet, no keys.
+  signature, chain and approvals in your browser as soon as it loads. No wallet, no keys.
+- Proof page: [amber-agent-ebon.vercel.app/#/proof](https://amber-agent-ebon.vercel.app/#/proof). Every
+  on-chain claim in this README, testnet and mainnet, with its mirror node record, fetched and
+  checked in your browser. The same list is in [Verify it yourself](#verify-it-yourself).
+- Network: every receipt so far is on **Hedera testnet**. The mainnet vault and receipts topic are
+  set up and have not run a trade yet (see [Mainnet](#mainnet)).
 - Receipts topic (testnet): [0.0.11718389](https://hashscan.io/testnet/topic/0.0.11718389).
+
+## For judges: check it and try it in 5 minutes
+
+Nothing here needs a wallet or an account until step 5.
+
+1. **Open the [decisions page](https://amber-agent-ebon.vercel.app/#/decisions).** It reads the topic from the public mirror
+   node and verifies every receipt in your browser as it loads (hash, signature, chain link, who
+   paid): every row should say PASS.
+2. **Open the [proof page](https://amber-agent-ebon.vercel.app/#/proof).** Every on-chain claim in this README, testnet and
+   mainnet, with its mirror node JSON and HashScan link. The page fetches each record and checks it
+   in front of you.
+3. **Read the model's own reasoning** in a signed receipt: [receipt #80](https://amber-agent-ebon.vercel.app/#/r/80) (it chose
+   not to buy the quote, and wrote what would change its mind) or [receipt #74](https://amber-agent-ebon.vercel.app/#/r/74) (a
+   swap it proposed, executed in [#77](https://amber-agent-ebon.vercel.app/#/r/77)). "Raw receipt JSON" at the bottom is the
+   exact document on HCS.
+4. **Try to fake a receipt.** On any receipt page, "Try to fake this receipt" edits a copy in your
+   browser: change the amount and the hash no longer matches; recompute the hash too and the
+   signature no longer matches the agent's key. Nothing is sent anywhere.
+5. **Leave your own receipts, on testnet** (about 10 minutes; a free ECDSA testnet account from
+   [portal.hedera.com](https://portal.hedera.com) is enough, no Claude key needed in scripted mode):
+
+   ```bash
+   git clone https://github.com/Eras256/amber-agent.git && cd amber-agent && npm ci
+   mkdir -p ~/.amber-keys && printf 'HEDERA_OPERATOR_ID=0.0.x\nHEDERA_OPERATOR_KEY=0x...\n' > ~/.amber-keys/hedera-testnet.env
+   npm run -w @amber/agent topic:create        # prints your topic id; add AMBER_TOPIC_ID=0.0.y to that file
+   npm run -w @amber/agent receipt:selftest    # one signed receipt on your topic
+   npm run -w @amber/agent setup:associate     # optional: lets the agent hold SAUCE, so swaps can succeed
+   AGENT_LLM_PROVIDER=scripted npm run -w @amber/agent loop -- --ticks 3 --interval 20
+   ```
+
+   Then open `https://amber-agent-ebon.vercel.app/?topic=0.0.y&agent=0.0.x#/decisions` with your ids: the same page verifies
+   your receipts. With `ANTHROPIC_API_KEY` set and no `AGENT_LLM_PROVIDER`, the loop asks Claude
+   Opus 5.5 instead (about 4 US cents per decision).
+
+   We ran exactly this from a fresh clone with a new account on 6 Dec 2026: account
+   [0.0.11758293](https://hashscan.io/testnet/account/0.0.11758293), topic
+   [0.0.11758296](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11758296/messages) with a self-test, ALLOWED, ENGINE_ERROR (the
+   swap reverted because that account had not associated SAUCE), WAIT and DENY, all PASS on
+   [the page](https://amber-agent-ebon.vercel.app/?topic=0.0.11758296&agent=0.0.11758293#/decisions).
 
 ## If the agent key is stolen
 
 Whoever holds the agent key alone can create a schedule for a swap from the vault, and the
 schedule waits there. Without the approver's signature Hedera does not run it, and when the WAIT
-window ends it expires. The vault's key is visible on the mirror node: it is a threshold key of
-2 with two keys, the agent's and the approver's.
+window ends it expires. The vault's key is visible on the mirror node
+([testnet vault](https://testnet.mirrornode.hedera.com/api/v1/accounts/0.0.11740689), [mainnet vault](https://mainnet.mirrornode.hedera.com/api/v1/accounts/0.0.10977540)): it is a
+threshold key of 2 with two keys, the agent's and the approver's.
 
 What a stolen agent key can still do: spend the HBAR held in the agent's own account, which pays
-fees and the small x402 data budget (about 5 HBAR on mainnet today). It cannot move the vault.
+fees and the small x402 data budget (about 5 HBAR on mainnet:
+[agent account 0.0.10977533](https://mainnet.mirrornode.hedera.com/api/v1/accounts/0.0.10977533)). It cannot move the vault.
 
 ## First live run with the model (6 Dec 2026)
 
-Receipts #41 to #77 on the testnet topic: 11 decisions by Claude Opus 5.5, 135 s apart,
+Receipts #41 to #80 on the testnet topic: 12 decisions by Claude Opus 5.5, 135 s apart,
 with the x402 data seller switched on.
 
-- The model was asked 11 times whether an extra quote was worth paying for. It bought it
-  0 times and skipped it 11 times. In all 11 of those skips the old volatility rule
+- The model was asked 12 times whether an extra quote was worth paying for. It bought it
+  0 times and skipped it 12 times. In all 12 of those skips the old volatility rule
   would have paid: HBAR was in a full-strength downtrend in a volatile market, and the model judged
   that one quote could not change its decision.
 - It proposed two swaps on its own, 1.5 HBAR into SAUCE each time, under the approval threshold; the policy
@@ -74,6 +120,7 @@ with the x402 data seller switched on.
 | 71 | HOLD | hold, confidence 0.65 | skip (rule: buy) | A single third-party quote would not settle what the allowed token is or how it behaves, so the hold would stand whatever the quote shows. |
 | 74 | ALLOWED | swap 1.5 HBAR, confidence 0.55 | skip (rule: buy) | The quote could cost up to about 14% of this modest trade, and one spot price is unlikely to overturn a full-strength trend over 26 samples. |
 | 77 | SIGNED | follow-up of #74: the swap was executed | | |
+| 80 | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party HBAR/USD quote would not turn a weak, volatile downtrend into a buy signal, so it is not worth the cost. |
 
 The forecast was the same kind on every decision (volatile market, downtrend at full strength),
 so this run does not show the model buying; it shows it declining to pay where the rule would have.
@@ -96,8 +143,10 @@ JavaScript.
 | A refusal is on the record | [topic messages](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages?limit=25), seq 9: `DENY`, "token 0.0.666666 is not in the allowlist"; seq 21: `DENY`, rate limit | decisions page |
 | A real swap after the policy said ALLOWED | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796334250-409489468): `CONTRACTCALL`, `SUCCESS` (receipts seq 17 and 19) | [HashScan](https://hashscan.io/testnet/transaction/1796334253.947785537) |
 | A decision by Claude Opus 5.5, with its data decision and reason inside the signed record | [topic messages](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages?sequencenumber=gte:41&limit=25): label `model:claude-opus-5-5`, `infoPurchase.decidedBy: "model"` | decisions page |
-| A swap the model proposed, executed | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978): `CONTRACTCALL`, `SUCCESS` (receipts #56 and #59) | |
+| A swap the model proposed, executed | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978): `CONTRACTCALL`, `SUCCESS` (receipts #56 and #59) | [HashScan](https://hashscan.io/testnet/transaction/0.0.11718367@1796538934.599520978) |
+| A swap the model proposed, executed | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505): `CONTRACTCALL`, `SUCCESS` (receipts #74 and #77) | [HashScan](https://hashscan.io/testnet/transaction/0.0.11718367@1796539687.605324505) |
 | A paid x402 data call to a seller that is not ours | [transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.7162784-1796336234-796925415): 1,000,000 tinybar from the agent `0.0.11718367` to `0.0.11716440` (receipts seq 37 and 39) | |
+| Mainnet receipts topic, ready, no admin key, no receipts yet | [topic 0.0.10977539](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539): `admin_key` is `null`; [messages](https://mainnet.mirrornode.hedera.com/api/v1/topics/0.0.10977539/messages) is empty | [HashScan](https://hashscan.io/mainnet/topic/0.0.10977539) |
 | Mainnet vault: 2 of 2, token associated by co-signature | [account 0.0.10977540](https://mainnet.mirrornode.hedera.com/api/v1/accounts/0.0.10977540), [association](https://mainnet.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796494415-453848000): `TOKENASSOCIATE`, `SUCCESS` | [HashScan](https://hashscan.io/mainnet/account/0.0.10977540) |
 
 Receipts larger than one HCS message are split into chunks; the decisions page joins them and
@@ -110,22 +159,25 @@ execution happened at the approver's signature, not at creation.
 ## What happens on each decision
 
 1. **Price**: HBAR/USD from the reserves of the SaucerSwap V1 USDC/HBAR pool on Hedera mainnet
-   (public API). Testnet pool prices mean nothing, so the forecast always uses mainnet data.
+   (public API; [market/price.ts](https://github.com/Eras256/amber-agent/blob/main/agent/src/market/price.ts)). Testnet pool prices mean nothing, so the forecast always uses mainnet data.
 2. **Forecast** (deterministic): fast and slow EWMA trend with a strength score, and realized
-   volatility of log returns.
+   volatility of log returns ([forecast.ts](https://github.com/Eras256/amber-agent/blob/main/agent/src/forecast/forecast.ts)).
 3. **Value of information, decided by the model**: with only the free data, the model proposes and
    says whether an independent quote, paid over x402, could change that proposal, why, and what the
    quote would have to show. If it buys, the purchase goes through the policy first, and the model
-   proposes again with the quote. (Scripted runs keep a fixed rule: buy when the market is volatile
-   or the signal is ambiguous.)
+   proposes again with the quote ([proposer.ts](https://github.com/Eras256/amber-agent/blob/main/agent/src/proposer/proposer.ts),
+   [x402/buy.ts](https://github.com/Eras256/amber-agent/blob/main/agent/src/x402/buy.ts)). (Scripted runs keep a fixed rule: buy when the market
+   is volatile or the signal is ambiguous.)
 4. **Proposal**: the model proposes `swap` or `hold`. Its output is validated; bad output becomes a
    `MALFORMED` receipt, never a crash. Only validated numbers from the data seller reach the model.
-5. **Policy** (deterministic, no model): ALLOWED, WAIT or DENY.
+5. **Policy** (deterministic, no model): ALLOWED, WAIT or DENY ([policy.ts](https://github.com/Eras256/amber-agent/blob/main/agent/src/policy/policy.ts)).
 6. **Execution**: the swap is built first and its hash goes into the receipt. In vault mode, every
    swap WAITs: the agent schedules that exact swap and the WAIT receipt carries the `scheduleId`.
    The human approves with ScheduleSign from their own account; the loop then reads the schedule's
-   state from the mirror node and publishes `SIGNED`, `ENGINE_ERROR` or `EXPIRED`.
-7. **Receipt**: every outcome is published to HCS, chained to the previous one with `prev`.
+   state from the mirror node and publishes `SIGNED`, `ENGINE_ERROR` or `EXPIRED`
+   ([saucerswap.ts](https://github.com/Eras256/amber-agent/blob/main/agent/src/exec/saucerswap.ts), [schedule.ts](https://github.com/Eras256/amber-agent/blob/main/agent/src/exec/schedule.ts)).
+7. **Receipt**: every outcome is published to HCS, chained to the previous one with `prev`
+   ([receipt.ts](https://github.com/Eras256/amber-agent/blob/main/agent/src/receipt/receipt.ts), [receipts-topic.ts](https://github.com/Eras256/amber-agent/blob/main/agent/src/hcs/receipts-topic.ts)).
 
 Outcomes: `ALLOWED`, `SIGNED`, `WAIT`, `DENY`, `HOLD` (the model chose not to act),
 `EXPIRED`, `MALFORMED`, `ENGINE_ERROR`.
@@ -134,8 +186,8 @@ Outcomes: `ALLOWED`, `SIGNED`, `WAIT`, `DENY`, `HOLD` (the model chose not to ac
 
 | Rule | Testnet | Mainnet |
 | --- | --- | --- |
-| Token the agent may buy | SAUCE `0.0.1183558` | SAUCE `0.0.731861` |
-| Router it may pay | SaucerSwap V1 `0.0.19264` | SaucerSwap V1 `0.0.3045981` |
+| Token the agent may buy | SAUCE [`0.0.1183558`](https://hashscan.io/testnet/token/0.0.1183558) | SAUCE [`0.0.731861`](https://hashscan.io/mainnet/token/0.0.731861) |
+| Router it may pay | SaucerSwap V1 [`0.0.19264`](https://hashscan.io/testnet/contract/0.0.19264) | SaucerSwap V1 [`0.0.3045981`](https://hashscan.io/mainnet/contract/0.0.3045981) |
 | Hard cap per swap | 0.25 USD | 0.25 USD |
 | Human approval | above 0.10 USD; every swap in vault mode | every swap; vault mode required |
 | Total spend per run (amount plus fees, including the ScheduleCreate fee) | 1 USD | 2 USD by default, 3 USD ceiling in code |
@@ -146,11 +198,11 @@ Outcomes: `ALLOWED`, `SIGNED`, `WAIT`, `DENY`, `HOLD` (the model chose not to ac
 Limits are set in USD and converted to tinybars once per run. The full config, including the
 rate and the approver list, is hashed into `policyHash` on every receipt, so a receipt proves
 which limits were active. On mainnet the model must be Claude; other providers are refused in
-code.
+code. Source: [policy.ts](https://github.com/Eras256/amber-agent/blob/main/agent/src/policy/policy.ts) and [config.ts](https://github.com/Eras256/amber-agent/blob/main/agent/src/config.ts).
 
 ## Human approval, before and after the vault
 
-- **Before the vault** (testnet receipts seq 27 to 32): the agent's account had a single key. The
+- **Before the vault** (testnet receipts [#27](https://amber-agent-ebon.vercel.app/#/r/27) to [#32](https://amber-agent-ebon.vercel.app/#/r/32)): the agent's account had a single key. The
   approver signed `amber-approve-v1:<WAIT receipt hash>` off-chain and our loop checked it. The
   network would have accepted a swap signed by the agent alone. That gap is why the vault exists.
 - **With the vault** (current code): the approval is a ScheduleSign on Hedera, paid by the
@@ -170,23 +222,25 @@ code.
   2-of-2 KeyList, 4 HBAR, SAUCE associated by co-signature.
 - No mainnet swap has run yet. When one does, its WAIT, schedule and SIGNED receipt will be on that
   topic and this section will link them.
-- The decisions page reads testnet only for now.
+- The decisions page opens it too: [amber-agent-ebon.vercel.app/?topic=0.0.10977539&network=mainnet](https://amber-agent-ebon.vercel.app/?topic=0.0.10977539&network=mainnet#/decisions)
+  (empty until the first mainnet decision).
 
 ## Hedera services used
 
-| Service | How Amber uses it |
-| --- | --- |
-| Consensus Service (HCS) | One topic per network for the decision receipts; submit key = agent key, no admin key |
-| Scheduled transactions | ScheduleCreate holds each vault swap until the human's ScheduleSign |
-| Accounts and keys | The vault's 2-of-2 KeyList is what enforces the approval |
-| Token Service (HTS) | Token association for the vault, co-signed by both keys |
-| Smart contract calls | Swaps through the SaucerSwap V1 router |
-| Mirror node | Schedule state for the loop, and every check on the decisions page |
-| x402 on Hedera | Paid data calls through the Blocky402 facilitator, gated by the policy |
+| Service | How Amber uses it | Proof |
+| --- | --- | --- |
+| Consensus Service (HCS) | One topic per network for the decision receipts; submit key = agent key, no admin key | [testnet topic](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389), [messages](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages?limit=25) |
+| Scheduled transactions | ScheduleCreate holds each vault swap until the human's ScheduleSign | [schedule 0.0.11740724](https://testnet.mirrornode.hedera.com/api/v1/schedules/0.0.11740724) |
+| Accounts and keys | The vault's 2-of-2 KeyList is what enforces the approval | [vault 0.0.11740689](https://testnet.mirrornode.hedera.com/api/v1/accounts/0.0.11740689) |
+| Token Service (HTS) | Token association for the vault, co-signed by both keys | [mainnet association](https://mainnet.mirrornode.hedera.com/api/v1/transactions/0.0.10977533-1796494415-453848000) |
+| Smart contract calls | Swaps through the SaucerSwap V1 router | [model swap](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978) |
+| Mirror node | Schedule state for the loop, and every check on the decisions page | [decisions page](https://amber-agent-ebon.vercel.app/#/decisions) |
+| x402 on Hedera | Paid data calls through the Blocky402 facilitator, gated by the policy | [payment to the seller](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.7162784-1796336234-796925415) |
 
 ## Network footprint per agent
 
-Measured on the testnet topic: 19 receipts took 40 HCS messages (a receipt is 2 or 3 chunks).
+Measured on the [testnet topic](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages?limit=100): 33 receipts took 82 HCS
+messages by 6 Dec 2026 (a receipt is 2 or 3 chunks).
 
 - One receipts topic and one 2-of-2 vault account per agent, plus one co-signed token
   association per token it may buy.
@@ -196,8 +250,8 @@ Measured on the testnet topic: 19 receipts took 40 HCS messages (a receipt is 2 
 
 ## Known issues
 
-- **Testnet seq 35 is a wrong `EXPIRED`** for WAIT 27, which had already been approved and executed
-  (seq 29 and 32). Cause: a loop state bug, fixed in #27. The topic is append-only, so the receipt
+- **Testnet [seq 35](https://amber-agent-ebon.vercel.app/#/r/35) is a wrong `EXPIRED`** for WAIT [27](https://amber-agent-ebon.vercel.app/#/r/27), which had already been approved and executed
+  ([seq 29](https://amber-agent-ebon.vercel.app/#/r/29) and [32](https://amber-agent-ebon.vercel.app/#/r/32)). Cause: a loop state bug, fixed in [#27](https://github.com/Eras256/amber-agent/pull/27). The topic is append-only, so the receipt
   stays; the decisions page flags it as a conflicting follow-up.
 - Receipts #1 to #39 are scripted or self-tests (see Status).
 - No vault-mode receipt is on the testnet topic yet; the vault flow is shown by the schedules in
@@ -233,7 +287,7 @@ and an approver, and `loop -- --mainnet --dry-run` rehearses a run without signi
 
 ## After the hackathon
 
-- Show mainnet receipts on the decisions page (network switch).
+- A network switch on the decisions page (today mainnet opens with `?topic=...&network=mainnet`).
 - Run the live model on mainnet within the 2 USD cap, every swap approved by a human.
 - More than one approver (for example 2-of-3) using the same KeyList mechanism.
 

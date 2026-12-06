@@ -63,6 +63,8 @@ export function dataStats(entries: Entry[]): DataStats {
   const s = { decided: 0, bought: 0, changed: 0, unchanged: 0, skipped: 0, skippedWhereRuleBuys: 0, notBought: 0 };
   let spent = 0n;
   for (const e of entries) {
+    // A SIGNED receipt is the execution of the ALLOWED before it: same decision, counted once.
+    if (e.receipt?.record.decision.outcome === "SIGNED") continue;
     const v = e.receipt ? dataView(e.receipt) : null;
     if (!v) continue;
     s.decided += 1;

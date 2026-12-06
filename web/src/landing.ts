@@ -24,6 +24,7 @@ export function hero(): HTMLElement {
       "div",
       { class: "actions" },
       h("a", { href: "#thinking", class: "btn primary" }, "Read its latest reasoning"),
+      h("a", { href: "#/proof", class: "btn ghost" }, "Check every claim"),
       h("a", { href: "#/decisions", class: "btn ghost" }, "All decisions"),
       ext(REPO_URL, "Code on GitHub", { class: "btn ghost" }),
     ),
