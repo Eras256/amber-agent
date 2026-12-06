@@ -3,7 +3,7 @@ import { evaluate, type PolicyConfig, type SwapAction, type Verdict, type X402Ac
 import type { BuyResult } from "../x402/buy.js";
 import { cleanQuote } from "../x402/quote.js";
 import type { ScheduleStatus } from "../exec/schedule.js";
-import type { Proposal, Proposer, ProposalResult } from "../proposer/proposer.js";
+import type { Proposal, ProposalInput, Proposer, ProposalResult } from "../proposer/proposer.js";
 import { canonical } from "../receipt/canonical.js";
 import {
   buildReceipt,
@@ -77,50 +77,6 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
 
   const f = forecast(state.samples);
   const infoNeed = assessInfoValue(f);
-  // Value of information: buy the extra data point only when it is worth it,
-  // and only through the policy (fee payer, seller, per-call and total caps).
-  let infoPurchase: Record<string, unknown> = {
-    decision: infoNeed.decision,
-    reason: infoNeed.reason,
-    costTinybar: "0",
-    source: infoNeed.decision === "buy" ? "not purchased: no data seller configured" : "none",
-  };
-  let extraData: Record<string, unknown> | undefined;
-  if (infoNeed.decision === "buy" && deps.buyData) {
-    const gate = (a: X402Action) => evaluate(a, state, deps.policy, now);
-    let bought: BuyResult;
-    try {
-      bought = await deps.buyData(gate);
-    } catch (e) {
-      bought = { status: "failed", source: "x402", reason: (e as Error).message };
-    }
-    if (bought.status === "paid") {
-      // the payment happened, so it counts, even if the response turns out unusable
-      state.x402SpentTinybar = (BigInt(state.x402SpentTinybar) + BigInt(bought.costTinybar)).toString();
-      const quote = cleanQuote(bought.data);
-      if (quote) extraData = quote;
-      infoPurchase = {
-        ...infoPurchase,
-        costTinybar: bought.costTinybar,
-        source: bought.source,
-        payTo: bought.payTo,
-        settlementTx: bought.settlementTx,
-        ...(quote ? {} : { failed: "unexpected seller response" }),
-      };
-    } else if (bought.status === "free") {
-      const quote = cleanQuote(bought.data);
-      if (quote) extraData = quote;
-      infoPurchase = {
-        ...infoPurchase,
-        source: `${bought.source} (served without payment)`,
-        ...(quote ? {} : { failed: "unexpected seller response" }),
-      };
-    } else if (bought.status === "refused") {
-      infoPurchase = { ...infoPurchase, source: bought.source, payTo: bought.payTo, refused: `${bought.rule}: ${bought.reason}` };
-    } else {
-      infoPurchase = { ...infoPurchase, source: bought.source, failed: bought.reason };
-    }
-  }
 
   let balanceTinybar = "0";
   try {
@@ -128,21 +84,57 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
   } catch {
     // the proposal can still be made; the policy does not rely on this value
   }
+  const base: ProposalInput = {
+    forecast: f,
+    infoNeed,
+    balanceTinybar,
+    spentTinybar: state.spentTinybar,
+    allowedTokensOut: deps.policy.allowSwapOut,
+    maxAmountTinybar: deps.policy.maxAmountTinybar,
+    approvalAboveTinybar: deps.policy.approvalAboveTinybar,
+  };
+  const ask = async (input: ProposalInput): Promise<ProposalResult> => {
+    try {
+      return await deps.proposer.propose(input);
+    } catch (e) {
+      return { ok: false, reason: `proposer crashed: ${(e as Error).message}`, model: deps.proposer.name };
+    }
+  };
 
+  // Value of information. With a model that decides it (call 1 says buy or
+  // not, and why), the model chooses; otherwise (scripted) the volatility rule
+  // does. Either way the purchase only happens through the policy.
   let result: ProposalResult;
-  try {
-    result = await deps.proposer.propose({
-      forecast: f,
-      infoNeed,
-      ...(extraData ? { extraData } : {}),
-      balanceTinybar,
-      spentTinybar: state.spentTinybar,
-      allowedTokensOut: deps.policy.allowSwapOut,
-      maxAmountTinybar: deps.policy.maxAmountTinybar,
-      approvalAboveTinybar: deps.policy.approvalAboveTinybar,
-    });
-  } catch (e) {
-    result = { ok: false, reason: `proposer crashed: ${(e as Error).message}`, model: deps.proposer.name };
+  let infoPurchase: Record<string, unknown>;
+  let twoStep: TwoStep | null = null;
+  if (deps.proposer.decidesData) {
+    const before = await ask({ ...base, phase: "beforeData", extraDataMaxCostTinybar: deps.policy.x402PerCallCapTinybar });
+    if (!before.ok || !before.dataDecision) {
+      result = before.ok ? { ok: false, reason: "malformed model output: no data decision", model: before.model } : before;
+      infoPurchase = { decision: "skip", decidedBy: "model", reason: "no data decision: the first model call failed", costTinybar: "0", source: "none" };
+      twoStep = { before, after: null };
+    } else {
+      const d = before.dataDecision;
+      const bought = await purchase(d.buy ? "buy" : "skip", d.why, state, deps, now);
+      infoPurchase = { ...bought.infoPurchase, decidedBy: "model", whatWouldChangeMyMind: d.whatWouldChangeMyMind };
+      if (bought.extraData) {
+        const after = await ask({
+          ...base,
+          phase: "afterData",
+          beforeData: { ...before.proposal, ...(before.confidence !== undefined ? { confidence: before.confidence } : {}) },
+          extraData: bought.extraData,
+        });
+        result = after;
+        twoStep = { before, after };
+      } else {
+        result = before;
+        twoStep = { before, after: null };
+      }
+    }
+  } else {
+    const bought = await purchase(infoNeed.decision, infoNeed.reason, state, deps, now);
+    infoPurchase = { ...bought.infoPurchase, decidedBy: "volatility rule" };
+    result = await ask({ ...base, ...(bought.extraData ? { extraData: bought.extraData } : {}) });
   }
 
   const hash = policyHash(deps.policy);
@@ -203,7 +195,7 @@ export async function tick(state: LoopState, deps: TickDeps): Promise<TickResult
   }
 
   state.nonce += 1;
-  const record = buildRecord({ state, deps, f, infoNeed, infoPurchase, result, proposal, outcome, reason, hash, now });
+  const record = buildRecord({ state, deps, f, infoNeed, infoPurchase, result, proposal, outcome, reason, hash, now, twoStep });
   if (outcome === "WAIT") record.decision.approvers = [...deps.policy.allowApprovers];
   if (scheduled) {
     record.intent.payloadHash = scheduled.planned.payloadHash;
@@ -277,6 +269,76 @@ export async function publishAndMaybeExecute(
   };
 }
 
+/** Call 1 (before the paid data) and call 2 (after it; null when no data was used). */
+type TwoStep = { before: ProposalResult; after: ProposalResult | null };
+
+function view(r: ProposalResult): Record<string, unknown> {
+  return r.ok
+    ? { ...r.proposal, ...(r.confidence !== undefined ? { confidence: r.confidence } : {}), model: r.model }
+    : { model: r.model, error: r.reason };
+}
+
+/** Did the paid data change the proposal? Compares action and amount; null when there is nothing to compare. */
+export function dataChanged(t: TwoStep | null): boolean | null {
+  if (!t || !t.after || !t.before.ok || !t.after.ok) return null;
+  return t.before.proposal.action !== t.after.proposal.action || t.before.proposal.amountTinybar !== t.after.proposal.amountTinybar;
+}
+
+/**
+ * Buys the extra data point over x402 if the decision is "buy", through the
+ * policy (fee payer, seller, per-call and total caps). A paid purchase counts
+ * toward the x402 cap even if the response turns out unusable.
+ */
+async function purchase(
+  decision: "buy" | "skip",
+  reason: string,
+  state: LoopState,
+  deps: TickDeps,
+  now: number,
+): Promise<{ infoPurchase: Record<string, unknown>; extraData?: Record<string, unknown> }> {
+  let infoPurchase: Record<string, unknown> = {
+    decision,
+    reason,
+    costTinybar: "0",
+    source: decision === "buy" ? "not purchased: no data seller configured" : "none",
+  };
+  if (decision !== "buy" || !deps.buyData) return { infoPurchase };
+  const gate = (a: X402Action) => evaluate(a, state, deps.policy, now);
+  let bought: BuyResult;
+  try {
+    bought = await deps.buyData(gate);
+  } catch (e) {
+    bought = { status: "failed", source: "x402", reason: (e as Error).message };
+  }
+  let extraData: Record<string, unknown> | undefined;
+  if (bought.status === "paid") {
+    state.x402SpentTinybar = (BigInt(state.x402SpentTinybar) + BigInt(bought.costTinybar)).toString();
+    const quote = cleanQuote(bought.data);
+    if (quote) extraData = quote;
+    infoPurchase = {
+      ...infoPurchase,
+      costTinybar: bought.costTinybar,
+      source: bought.source,
+      payTo: bought.payTo,
+      settlementTx: bought.settlementTx,
+      ...(quote ? {} : { failed: "unexpected seller response" }),
+    };
+  } else if (bought.status === "free") {
+    const quote = cleanQuote(bought.data);
+    if (quote) extraData = quote;
+    infoPurchase = {
+      ...infoPurchase,
+      source: `${bought.source} (served without payment)`,
+      ...(quote ? {} : { failed: "unexpected seller response" }),
+    };
+  } else if (bought.status === "refused") {
+    infoPurchase = { ...infoPurchase, source: bought.source, payTo: bought.payTo, refused: `${bought.rule}: ${bought.reason}` };
+  } else {
+    infoPurchase = { ...infoPurchase, source: bought.source, failed: bought.reason };
+  }
+  return { infoPurchase, ...(extraData ? { extraData } : {}) };
+}
+
 function buildRecord(a: {
   state: LoopState;
   deps: TickDeps;
@@ -289,11 +351,15 @@ function buildRecord(a: {
   reason: string;
   hash: string;
   now: number;
+  twoStep: TwoStep | null;
 }): DecisionRecord {
   const isSwap = a.proposal?.action === "swap";
-  const proposalView = a.proposal
-    ? { ...a.proposal, model: a.result.model }
-    : { model: a.result.model, error: a.reason };
+  // the final proposal at the top level; with the model deciding the purchase,
+  // also what it proposed before the paid data and after it
+  const proposalView: Record<string, unknown> = {
+    ...(a.proposal ? view(a.result) : { model: a.result.model, error: a.reason }),
+    ...(a.twoStep ? { beforeData: view(a.twoStep.before), afterData: a.twoStep.after ? view(a.twoStep.after) : null } : {}),
+  };
   const context = { forecast: a.f, proposal: proposalView, policyHash: a.hash, nonce: a.state.nonce };
   return {
     decision: {
@@ -304,6 +370,7 @@ function buildRecord(a: {
       forecast: { ...a.f, source: a.deps.priceSource },
       proposal: proposalView,
       infoPurchase: a.infoPurchase,
+      ...(a.twoStep ? { dataChangedDecision: dataChanged(a.twoStep) } : {}),
     },
     intent: {
       amount: isSwap ? a.proposal!.amountTinybar : "0",

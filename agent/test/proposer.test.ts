@@ -4,6 +4,8 @@ import {
   makeProposer,
   type ProposalInput,
   ScriptedProposer,
+  BEFORE_DATA_PROMPT,
+  AFTER_DATA_PROMPT,
   SYSTEM_PROMPT,
   userContent,
   validateProposal,
@@ -121,5 +123,59 @@ describe("ScriptedProposer and makeProposer", () => {
     expect(makeProposer({ provider: "scripted", model: "demo", effort: "low" }, [good]).name).toBe("scripted");
     expect(() => makeProposer({ provider: "nope", model: "x", effort: "low" })).toThrow(/not implemented/);
     expect(() => makeProposer({ provider: "scripted", model: "x", effort: "low" })).toThrow(/needs a list/);
+  });
+});
+
+describe("two-step proposals (the model decides whether paid data is worth it)", () => {
+  const before = { ...good, confidence: 0.55, data: { buy: true, why: "A quote could flip it.", whatWouldChangeMyMind: "A quote below the pool price." } };
+
+  it("call 1 returns proposal, confidence and the data decision, asked with its own prompt and shape", async () => {
+    const { create, client } = fakeClient(textResponse(JSON.stringify(before)));
+    const p = new AnthropicProposer("claude-opus-5-5", "medium", client);
+    expect(p.decidesData).toBe(true);
+    const r = await p.propose({ ...input, phase: "beforeData", extraDataMaxCostTinybar: "1500000" });
+    expect(r).toMatchObject({ ok: true, proposal: good, confidence: 0.55, dataDecision: before.data });
+    const params = create.mock.calls[0]![0] as Record<string, unknown>;
+    expect(params.system).toBe(`${SYSTEM_PROMPT}\n\n${BEFORE_DATA_PROMPT}`);
+    const user = JSON.parse((params.messages as { content: string }[])[0]!.content);
+    expect(user).not.toHaveProperty("value_of_information");
+    expect(user.max_cost_of_extra_data_tinybar).toBe("1500000");
+  });
+
+  it("call 2 sees the call-1 proposal and the data, and returns the final proposal with confidence", async () => {
+    const { create, client } = fakeClient(textResponse(JSON.stringify({ ...good, confidence: 0.8 })));
+    const r = await new AnthropicProposer("m", "medium", client).propose({
+      ...input,
+      phase: "afterData",
+      beforeData: { ...good, confidence: 0.55 },
+      extraData: { price: 0.05 },
+    });
+    expect(r).toMatchObject({ ok: true, proposal: good, confidence: 0.8 });
+    expect(r.ok && r.dataDecision).toBeFalsy();
+    const params = create.mock.calls[0]![0] as Record<string, unknown>;
+    expect(params.system).toBe(`${SYSTEM_PROMPT}\n\n${AFTER_DATA_PROMPT}`);
+    const user = JSON.parse((params.messages as { content: string }[])[0]!.content);
+    expect(user.before_data).toMatchObject({ confidence: 0.55 });
+    expect(user.extra_data).toEqual({ price: 0.05 });
+  });
+
+  it("rejects a missing or out-of-range confidence and a missing or empty data decision", () => {
+    const bad = [
+      { ...before, confidence: undefined },
+      { ...before, confidence: -0.1 },
+      { ...before, confidence: 2 },
+      { ...before, data: undefined },
+      { ...before, data: { buy: true, why: "", whatWouldChangeMyMind: "x" } },
+      { ...before, data: { buy: "yes", why: "x", whatWouldChangeMyMind: "x" } },
+    ];
+    for (const b of bad) {
+      const r = validateProposal(b, "m", "beforeData");
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.reason).toMatch(/^malformed model output/);
+    }
+  });
+
+  it("the scripted proposer keeps the volatility rule (it does not decide the purchase)", () => {
+    expect(new ScriptedProposer([good]).decidesData).toBeFalsy();
   });
 });
