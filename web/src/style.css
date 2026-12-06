@@ -289,3 +289,25 @@ code { word-break: break-all; }
   .topnav-links a { padding: 14px 16px; border-top: 1px solid var(--line); }
   .topnav-links .net-pill { order: 0; align-self: flex-start; margin: 12px 16px; }
 }
+
+/* ---------- every outcome; filters ---------- */
+.outcome-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.outcome-card { display: flex; flex-direction: column; gap: 8px; background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--line); border-radius: 12px; padding: 14px 16px; color: var(--ink); text-decoration: none; transition: transform 0.12s, box-shadow 0.12s; overflow-wrap: anywhere; }
+.outcome-card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(60, 35, 5, 0.1); }
+.tone-border-good { border-top-color: var(--good); }
+.tone-border-bad { border-top-color: var(--bad); }
+.tone-border-wait { border-top-color: #e0a12b; }
+.tone-border-neutral { border-top-color: #cfc6b8; }
+.outcome-card-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.outcome-card-head .tag { margin-left: 0; }
+.outcome-seq { margin-left: auto; font-weight: 700; color: #a35f00; }
+.outcome-blurb { font-weight: 600; font-size: 15px; }
+.outcome-reason { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.outcome-follow { font-size: 13px; color: var(--good); font-weight: 600; }
+.outcome-follow a { color: inherit; }
+.chip-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+.chip-filter { font: inherit; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; padding: 6px 12px; border-radius: 999px; border: 1px solid #d9cfc1; background: var(--card); color: var(--ink); cursor: pointer; }
+.chip-filter:hover { border-color: var(--ink); }
+.chip-filter.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+@media (max-width: 900px) { .outcome-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .outcome-grid { grid-template-columns: 1fr; } }
