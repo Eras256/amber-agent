@@ -181,3 +181,9 @@ td.outcome .tag { margin-left: 6px; }
 .flag { color: var(--bad); font-weight: 500; }
 .notice.warn { background: #fff4e5; border-color: #f2c37a; color: #5a3b00; }
 .exec.small.warn { color: #9a6200; font-weight: 600; }
+
+/* Was the paid data worth it? */
+.data-panel { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--amber); border-radius: 10px; padding: 14px 16px; margin: 0 0 18px; }
+.data-panel h3 { margin: 0 0 6px; font-size: 1rem; }
+.data-panel p { margin: 4px 0; }
+.data-line { display: block; margin-top: 4px; font-size: 0.85em; color: var(--muted); }
