@@ -35,7 +35,7 @@ export function hero(mainnetLive = false, art: HTMLElement | null = null): HTMLE
       h("a", { href: "#thinking", class: "btn primary" }, "Read its latest reasoning"),
       h("a", { href: "#/proof", class: "btn ghost" }, "Check every claim"),
       h("a", { href: "#/decisions", class: "btn ghost" }, "All decisions"),
-      ext(REPO_URL, "Code on GitHub", { class: "btn ghost" }),
+      ext(REPO_URL, "GitHub", { class: "btn ghost" }),
     ),
     ),
     art,
