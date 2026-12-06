@@ -6,6 +6,7 @@ describe("parseRoute", () => {
     expect(parseRoute("")).toEqual({ view: "home" });
     expect(parseRoute("#/")).toEqual({ view: "home" });
     expect(parseRoute("#/decisions")).toEqual({ view: "decisions" });
+    expect(parseRoute("#/proof")).toEqual({ view: "proof" });
     expect(parseRoute("#/r/3")).toEqual({ view: "receipt", sequence: 3 });
   });
 

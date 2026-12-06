@@ -53,3 +53,13 @@ describe("datavalue", () => {
     expect(s).toEqual({ decided: 5, bought: 3, changed: 1, unchanged: 1, skipped: 2, skippedWhereRuleBuys: 1, notBought: 0, spentTinybar: "3000000" });
   });
 });
+
+describe("datavalue counting", () => {
+  it("counts a SIGNED execution once, with the ALLOWED decision it executes", () => {
+    const allowed = { ...skip(volatileDown), outcome: "ALLOWED" };
+    const signed = { ...skip(volatileDown), outcome: "SIGNED" };
+    const s = dataStats([entry(56, allowed), entry(59, signed)]);
+    expect(s.decided).toBe(1);
+    expect(s.skipped).toBe(1);
+  });
+});
