@@ -64,6 +64,8 @@ let loadError: string | null = null;
 let customTopic = false;
 /** Mobile nav: open or closed. Closed on every navigation. */
 let menuOpen = false;
+/** Decisions list filter by outcome; null = all. */
+let outcomeFilter: string | null = null;
 /** Amber's mainnet topic, read and verified alongside the testnet one. null until read. */
 let mainnet: { entries: Entry[]; report: Report } | null = null;
 let mainnetError: string | null = null;
@@ -535,9 +537,98 @@ function listView(): HTMLElement {
     s.incomplete.length
       ? h("p", { class: "notice" }, `${s.incomplete.length} message(s) still waiting for chunks; they will appear once complete.`)
       : null,
+    s.entries.length === 0 ? h("p", { class: "muted" }, "No decisions on this topic yet.") : outcomeChips(),
     s.entries.length === 0
-      ? h("p", { class: "muted" }, "No decisions on this topic yet.")
-      : decisionsTable([...s.entries].reverse()),
+      ? null
+      : decisionsTable([...s.entries].reverse().filter((e) => !outcomeFilter || e.receipt?.record.decision.outcome === outcomeFilter)),
+  );
+}
+
+/** Filter chips for the decisions list: one per outcome present on the topic, with its count. */
+function outcomeChips(): HTMLElement {
+  const counts = new Map<string, number>();
+  for (const e of state!.entries) {
+    const o = e.receipt?.record.decision.outcome;
+    if (o) counts.set(o, (counts.get(o) ?? 0) + 1);
+  }
+  const order = ["ALLOWED", "SIGNED", "HOLD", "DENY", "WAIT", "EXPIRED", "MALFORMED", "ENGINE_ERROR"];
+  const chip = (value: string | null, label: string) =>
+    h(
+      "button",
+      { type: "button", class: `chip-filter${outcomeFilter === value ? " on" : ""}`, "data-outcome": value ?? "", "aria-pressed": String(outcomeFilter === value) },
+      label,
+    );
+  return h(
+    "div",
+    { class: "chip-filters", role: "group", "aria-label": "Filter by outcome" },
+    chip(null, `All ${state!.entries.length}`),
+    ...order.filter((o) => counts.has(o)).map((o) => chip(o, `${o} ${counts.get(o)}`)),
+  );
+}
+
+/** One real receipt per outcome, so every path (including refusals) can be opened in one click. */
+function everyOutcome(): HTMLElement | null {
+  const s = state;
+  if (!s || s.demo || customTopic) return null;
+  const conflicts = conflictingFollowUps(s.entries);
+  const usable = s.entries.filter(
+    (e) => e.receipt && !(e.receipt.record.labels ?? []).includes("selftest") && !conflicts.has(e.sequence),
+  );
+  const pick = (outcome: string) => {
+    const of = usable.filter((e) => e.receipt!.record.decision.outcome === outcome);
+    // Prefer a decision by the model; otherwise the latest one.
+    return [...of].reverse().find((e) => modelLabel(e.receipt!)) ?? of[of.length - 1];
+  };
+  const blurb: Record<string, string> = {
+    ALLOWED: "Within every limit: the policy let it through.",
+    SIGNED: "The allowed swap was signed, sent and executed on Hedera.",
+    HOLD: "The model chose not to act; it still leaves a receipt.",
+    DENY: "The policy refused the proposal. Nothing was signed.",
+    WAIT: "Above the approval threshold: it waits for a human.",
+    MALFORMED: "The model's answer was unusable: recorded, not executed.",
+  };
+  const cards = Object.keys(blurb)
+    .map((o) => [o, pick(o)] as const)
+    .filter(([, e]) => !!e)
+    .map(([o, e]) => {
+      const r = e!.receipt!;
+      const follow =
+        o === "WAIT"
+          ? (() => {
+              const st = resolveWait(followUpsByWait(s.entries).get(r.content_sha256)).status;
+              const parts = waitStatusLine(st);
+              // Plain text: the card itself is a link, and links must not nest.
+              return parts ? h("span", { class: "outcome-follow" }, h("span", {}, ...parts).textContent ?? "") : null;
+            })()
+          : null;
+      return h(
+        "a",
+        { class: `outcome-card tone-border-${outcomeTone(o)}`, href: `#/r/${e!.sequence}` },
+        h(
+          "span",
+          { class: "outcome-card-head" },
+          badge(o),
+          modelLabel(r) ? h("span", { class: "tag model" }, "CLAUDE") : isScripted(r.record.labels) ? h("span", { class: "tag" }, "SCRIPTED") : null,
+          h("span", { class: "outcome-seq" }, `#${e!.sequence}`),
+        ),
+        h("span", { class: "outcome-blurb" }, blurb[o]!),
+        h("span", { class: "outcome-reason" }, r.record.decision.reason ?? ""),
+        follow,
+      );
+    });
+  if (!cards.length) return null;
+  return h(
+    "section",
+    { class: "band outcomes", id: "outcomes" },
+    h("h2", { class: "section-title" }, "Every outcome is on the record"),
+    h(
+      "p",
+      { class: "section-lead" },
+      "Refusals and waits get a signed receipt too, not only the trades. One real receipt per outcome from the testnet topic; " +
+        "click one to open it and verify it. CLAUDE marks a decision by the model, SCRIPTED a pre-written test proposal.",
+    ),
+    h("div", { class: "outcome-grid" }, ...cards),
+    h("p", { class: "more" }, h("a", { href: "#/decisions" }, "Filter all decisions by outcome ->")),
   );
 }
 
@@ -830,7 +921,7 @@ async function loadMainnet(): Promise<void> {
 }
 
 function homeView(): HTMLElement {
-  return h("main", { class: "home" }, hero(mainnetLive()), liveStats(), mainnetSection(), latestThinking(), howItWorks(), whyItMatters(), proofSection(false), liveProof());
+  return h("main", { class: "home" }, hero(mainnetLive()), liveStats(), mainnetSection(), latestThinking(), everyOutcome(), howItWorks(), whyItMatters(), proofSection(false), liveProof());
 }
 
 /** Edit a copy of the receipt in this browser and run the same verification on it. Nothing is sent anywhere. */
@@ -1202,6 +1293,12 @@ function render(): void {
     view = route.view === "decisions" ? listView() : detailView(route.sequence);
   }
   app.replaceChildren(topNav(), view, siteFooter(topicLink()));
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-outcome]")) {
+    b.addEventListener("click", () => {
+      outcomeFilter = b.dataset.outcome || null;
+      render();
+    });
+  }
   document.getElementById("menu-toggle")?.addEventListener("click", () => {
     menuOpen = !menuOpen;
     render();
