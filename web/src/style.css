@@ -80,7 +80,7 @@ ul.checks li.fail .detail { color: var(--bad); }
 ul.checks li.skip .mark { color: var(--muted); }
 ul.checks .label { font-weight: 600; }
 
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
 .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 8px; }
 table.kv { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -266,3 +266,11 @@ td.outcome .tag { margin-left: 6px; }
 .tamper-result ul.checks { padding: 0; }
 .tamper-result ul.checks li { grid-template-columns: 52px 1fr; }
 .tamper-result.missed { border-color: #f2c37a; background: #fff4e5; }
+
+/* ---------- responsive guards ---------- */
+/* Decorative glow must never widen the page. */
+.home { overflow-x: clip; }
+@media (max-width: 1199px) { .hero::before { right: 0; width: min(420px, 70vw); height: min(420px, 70vw); } }
+/* Long hashes, ids and URLs wrap instead of pushing the layout. */
+.card, .kv td, .proof-body, .notice, .exec, .tamper-result, .thinking-card { overflow-wrap: anywhere; }
+code { word-break: break-all; }
