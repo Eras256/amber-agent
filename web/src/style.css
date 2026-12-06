@@ -259,5 +259,9 @@ td.outcome .tag { margin-left: 6px; }
 .tamper-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 .tamper-result { border-radius: 8px; padding: 10px 14px; margin: 6px 0 10px; font-size: 14px; }
 .tamper-result ul { margin: 6px 0 0; padding-left: 20px; }
-.tamper-result.caught { background: var(--good-soft); color: #14532d; }
-.tamper-result.missed { background: var(--bad-soft); color: var(--bad); }
+.tamper-result { border: 1px solid #f0a59c; background: #fff7f6; }
+.tamper-result .verdict { display: inline-block; margin-bottom: 6px; }
+.tamper-result .tamper-edit { margin: 4px 0; font-weight: 600; color: var(--ink); }
+.tamper-result ul.checks { padding: 0; }
+.tamper-result ul.checks li { grid-template-columns: 52px 1fr; }
+.tamper-result.missed { border-color: #f2c37a; background: #fff4e5; }

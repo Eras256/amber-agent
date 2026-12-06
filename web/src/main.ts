@@ -12,6 +12,7 @@ import {
   hashscanScheduleUrl,
   hashscanTopicUrl,
   hashscanTransactionUrl,
+  MIRROR_NODES,
   type Network,
   readConfig,
 } from "./config.js";
@@ -28,7 +29,7 @@ import {
 } from "./format.js";
 import { hero, howItWorks, REPO_URL, siteFooter, whyItMatters } from "./landing.js";
 import { assembleMessages, type Entry, fetchTopicMessages, type IncompleteMessage } from "./mirror.js";
-import { FIXED_PROOFS, modelSwapProofs, type Proof, runProof } from "./proofs.js";
+import { FIXED_PROOFS, MAINNET, modelSwapProofs, type Proof, runProof } from "./proofs.js";
 import { parseRoute } from "./routes.js";
 import {
   type Conflict,
@@ -61,6 +62,9 @@ const app = document.getElementById("app")!;
 let state: State | null = null;
 let loadError: string | null = null;
 let customTopic = false;
+/** Amber's mainnet topic, read and verified alongside the testnet one. null until read. */
+let mainnet: { entries: Entry[]; report: Report } | null = null;
+let mainnetError: string | null = null;
 /** Results of the "try to fake this receipt" buttons, per receipt sequence. */
 const tamperResults = new Map<number, { label: string; problems: string[] }>();
 /** Live mirror-node check of each proof, keyed by its mirror URL: undefined = not started, "pending", a confirmation, or null. */
@@ -162,7 +166,11 @@ function topNav(): HTMLElement {
         "span",
         { class: `net-pill${state?.network === "mainnet" ? " mainnet" : ""}`, title: customTopic ? "You opened another topic with ?topic=." : "The receipts this page reads are on Hedera testnet. The mainnet vault and topic are set up; see Proof." },
         h("span", { class: "dot", "aria-hidden": "true" }),
-        `${customTopic ? "Your topic" : "Receipts"} on Hedera ${state?.network ?? "testnet"}`,
+        customTopic
+          ? `Your topic on Hedera ${state?.network ?? "testnet"}`
+          : mainnetLive()
+            ? "Receipts on Hedera mainnet and testnet"
+            : "Receipts on Hedera testnet",
       ),
       h("a", { href: "#/decisions" }, "Decisions"),
       h("a", { href: "#/proof" }, "Proof"),
@@ -633,8 +641,8 @@ function liveStats(): HTMLElement {
   return h(
     "section",
     { class: "stats" },
-    stat(String(receipts.length), "signed receipts on HCS"),
-    stat(String(model), "decisions by Claude Opus 5.5"),
+    stat(String(receipts.length), "signed receipts on HCS testnet"),
+    stat(String(model), "testnet decisions by Claude Opus 5.5"),
     stat(r ? `${passed}/${receipts.length}` : "...", "verified in your browser", r ? (r.ok ? "good" : "bad") : ""),
     stat(String(signed), "swaps executed on Hedera"),
     stat(String(denied), "refused by the policy"),
@@ -703,7 +711,7 @@ function proofSection(full: boolean): HTMLElement {
       { class: "section-lead" },
       "Each claim below links to the public Hedera record that proves it. This page fetched every one from the " +
         `mirror node just now and checked it: ${confirmed} of ${proofs.length} confirmed. ` +
-        "The receipts are on testnet; the mainnet vault and topic are set up and have not run a trade yet.",
+        "Most receipts are on testnet; on mainnet the agent has made its first decisions and no trade yet.",
     ),
     h("ol", { class: "proof-list" }, ...shown.map(proofRow)),
     full ? null : h("p", { class: "more" }, h("a", { href: "#/proof" }, `All ${proofs.length} proofs, testnet and mainnet ->`)),
@@ -726,8 +734,75 @@ function proofView(): HTMLElement {
   );
 }
 
+function mainnetLive(): boolean {
+  return !!mainnet && mainnet.entries.some((e) => e.receipt);
+}
+
+/** Amber's mainnet receipts, verified in the browser like the testnet ones. Shown only once there are some. */
+function mainnetSection(): HTMLElement | null {
+  if (customTopic || !mainnet || !mainnetLive()) return null;
+  const m = mainnet;
+  const receipts = m.entries.filter((e) => e.receipt);
+  const passed = [...m.report.checks.values()].filter((c) => c.ok).length;
+  const open = `/?topic=${MAINNET.topic}&network=mainnet&agent=${MAINNET.agent}#/decisions`;
+  const rows = [...receipts].reverse().map((e) => {
+    const r = e.receipt!;
+    const check = m.report.checks.get(e.sequence);
+    return h(
+      "tr",
+      {},
+      h("td", {}, h("a", { href: `/?topic=${MAINNET.topic}&network=mainnet&agent=${MAINNET.agent}#/r/${e.sequence}` }, `#${e.sequence}`)),
+      h("td", { class: "nowrap col-time" }, formatTime(e.consensusTimestamp)),
+      h("td", { class: "outcome" }, badge(r.record.decision.outcome), modelLabel(r) ? h("span", { class: "tag model" }, "CLAUDE") : null),
+      h("td", { class: "reason" }, r.record.decision.reason ?? "-", dataView(r) ? h("span", { class: "data-line" }, dataText(dataView(r)!)) : null),
+      h("td", { class: `status ${check?.ok ? "pass" : "fail"}` }, check?.ok ? "PASS" : "FAIL"),
+      h("td", {}, ext(hashscanMessageUrl("mainnet", e.consensusTimestamp), "HashScan")),
+    );
+  });
+  return h(
+    "section",
+    { class: "band mainnet", id: "mainnet" },
+    h("h2", { class: "section-title" }, "On Hedera mainnet"),
+    h(
+      "p",
+      { class: "section-lead" },
+      `The same agent, with real funds of its own team, writes to mainnet topic ${MAINNET.topic}. `,
+      `${receipts.length} receipt${receipts.length === 1 ? "" : "s"} so far, ${passed} of ${receipts.length} verified in your browser just now. `,
+      "On mainnet every swap waits for a human signature in the 2-of-2 vault, and paid data is off.",
+    ),
+    h(
+      "div",
+      { class: "table-wrap" },
+      h(
+        "table",
+        { class: "decisions" },
+        h("thead", {}, h("tr", {}, ...["#", "Time", "Outcome", "Rule / reason", "Verify", "Proof"].map((t) => h("th", t === "Time" ? { class: "col-time" } : {}, t)))),
+        h("tbody", {}, ...rows),
+      ),
+    ),
+    h(
+      "p",
+      { class: "more" },
+      h("a", { href: open }, "Open the mainnet topic on the decisions page ->"),
+      " ",
+      ext(hashscanTopicUrl("mainnet", MAINNET.topic), "Topic on HashScan"),
+    ),
+  );
+}
+
+async function loadMainnet(): Promise<void> {
+  if (customTopic) return;
+  try {
+    const { entries } = assembleMessages(await fetchTopicMessages(MIRROR_NODES.mainnet, MAINNET.topic));
+    mainnet = { entries, report: verifyEntries(entries, MAINNET.agent) };
+  } catch (err) {
+    mainnetError = (err as Error).message;
+  }
+  render();
+}
+
 function homeView(): HTMLElement {
-  return h("main", { class: "home" }, hero(), liveStats(), latestThinking(), howItWorks(), whyItMatters(), proofSection(false), liveProof());
+  return h("main", { class: "home" }, hero(mainnetLive()), liveStats(), mainnetSection(), latestThinking(), howItWorks(), whyItMatters(), proofSection(false), liveProof());
 }
 
 /** Edit a copy of the receipt in this browser and run the same verification on it. Nothing is sent anywhere. */
@@ -754,8 +829,20 @@ function tamperPanel(e: Entry & { receipt: DecisionReceipt }): HTMLElement {
       ? h(
           "div",
           { class: `tamper-result ${res.problems.length ? "caught" : "missed"}` },
-          h("strong", {}, res.problems.length ? `Caught: ${res.label}` : `Not caught: ${res.label}`),
-          h("ul", {}, ...res.problems.map((p) => h("li", {}, p))),
+          h(
+            "span",
+            { class: "verdict fail" },
+            res.problems.length ? "FAIL - the edited copy does not verify" : "WARNING - the edited copy still verifies",
+          ),
+          h("p", { class: "tamper-edit" }, `Edit: ${res.label}`),
+          h(
+            "ul",
+            { class: "checks" },
+            ...res.problems.map((p) => h("li", { class: "fail" }, h("span", { class: "mark" }, "FAIL"), h("span", { class: "detail" }, p))),
+          ),
+          res.problems.length
+            ? h("p", { class: "muted small-note" }, "That is the point: any change to a signed receipt is caught. The real receipt above still passes.")
+            : null,
         )
       : null,
     h(
@@ -1109,3 +1196,5 @@ load().then(runVerify, (err: unknown) => {
   loadError = (err as Error).message;
   render();
 });
+// After load() has read ?topic= (it sets customTopic synchronously), read the mainnet topic too.
+void loadMainnet();
