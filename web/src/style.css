@@ -136,10 +136,20 @@ details.raw pre, pre { background: #1d1a16; color: #f3ede4; padding: 14px; borde
 .site-footer > p:first-of-type { color: var(--ink); font-weight: 500; }
 .footer-links { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 14px; margin-bottom: 10px; }
 
+.flow.flow-5 { grid-template-columns: 1fr 24px 1fr 24px 1fr 24px 1fr 24px 1fr; }
+.steps.steps-4 { grid-template-columns: repeat(4, 1fr); }
+.why.why-2 { grid-template-columns: repeat(2, 1fr); }
+.thinking-card { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--amber); border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; }
+.thinking-head { margin: 0 0 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.quote { margin: 12px 0; }
+.quote-label { display: block; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.quote blockquote { margin: 0; font-family: Georgia, "Times New Roman", serif; font-size: clamp(18px, 2.2vw, 22px); line-height: 1.45; color: var(--ink); }
+.thinking-meta { margin: 10px 0 0; color: #4a4239; }
+
 @media (max-width: 900px) {
-  .flow { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .flow, .flow.flow-5 { grid-template-columns: 1fr 1fr; gap: 12px; }
   .flow-arrow { display: none; }
-  .steps, .why { grid-template-columns: 1fr; }
+  .steps, .why, .steps.steps-4, .why.why-2 { grid-template-columns: 1fr; }
   table.decisions .col-time { display: none; }
 }
 
@@ -147,7 +157,7 @@ details.raw pre, pre { background: #1d1a16; color: #f3ede4; padding: 14px; borde
   #app { padding: 20px 16px 48px; }
   .hero { padding: 44px 0 36px; }
   .band { padding: 36px 0; }
-  .flow { grid-template-columns: 1fr; }
+  .flow, .flow.flow-5 { grid-template-columns: 1fr; }
   .flow-arrow { display: block; justify-self: center; width: 2px; height: 18px; margin: 0; }
   .flow-arrow::after { right: -4px; top: auto; bottom: -1px; border: 5px solid transparent; border-top: 7px solid #d9cfc1; border-bottom: 0; }
   .btn { flex: 1 1 auto; text-align: center; }

@@ -1,6 +1,7 @@
 // Landing sections of the decisions page. Static copy only: every claim here
-// is about code that is on main and working (forecast, model proposal,
-// policy, signed receipts on HCS testnet, in-browser verification).
+// is about code that is on main and working (forecast, the model's data
+// decision and proposal, policy, the 2-of-2 vault proven on testnet, signed
+// receipts on HCS testnet, in-browser verification).
 
 import { badge, type Child, ext, h } from "./dom.js";
 
@@ -10,18 +11,20 @@ export function hero(): HTMLElement {
   return h(
     "section",
     { class: "hero" },
-    h("p", { class: "eyebrow" }, h("span", { class: "dot", "aria-hidden": "true" }), "Receipts live on Hedera testnet"),
-    h("h1", {}, "The model proposes, the policy decides, HCS proves it."),
+    h("p", { class: "eyebrow" }, h("span", { class: "dot", "aria-hidden": "true" }), "Live on Hedera testnet, decisions by Claude Opus 5.5"),
+    h("h1", {}, "An agent that knows what it doesn't need to know."),
     h(
       "p",
       { class: "lead" },
-      "Amber is an AI agent built to trade only its own team funds on Hedera. Every decision it makes, " +
-        "refusals included, is written as a signed receipt that anyone can verify.",
+      "Before every trade, Amber decides whether paying for an extra quote could change its mind, " +
+        "writes down what would, and only then proposes. Every choice, including the data it chose not to buy " +
+        "and the trades it was refused, is a signed receipt on Hedera that anyone can check and count.",
     ),
     h(
       "div",
       { class: "actions" },
-      h("a", { href: "#/decisions", class: "btn primary" }, "See live decisions"),
+      h("a", { href: "#thinking", class: "btn primary" }, "Read its latest reasoning"),
+      h("a", { href: "#/decisions", class: "btn ghost" }, "All decisions"),
       ext(REPO_URL, "Code on GitHub", { class: "btn ghost" }),
     ),
   );
@@ -43,19 +46,26 @@ const arrow = () => h("div", { class: "flow-arrow", "aria-hidden": "true" });
 export function howItWorks(): HTMLElement {
   const diagram = h(
     "div",
-    { class: "flow", role: "img", "aria-label": "Forecast, then model proposal, then policy ALLOW, WAIT or DENY, then a signed receipt on HCS" },
-    flowNode("Input", "Forecast", "trend and volatility from recent prices"),
+    {
+      class: "flow flow-5",
+      role: "img",
+      "aria-label":
+        "Forecast, then the model decides whether paid data is worth it, then a proposal with confidence and what would change its mind, then the policy and the network, then a signed receipt on HCS",
+    },
+    flowNode("Input", "Forecast", "trend and volatility from a public pool"),
     arrow(),
-    flowNode("Model", "Proposal", "swap or hold, with its reason"),
+    flowNode("Model", "Worth knowing?", "buy an extra quote over x402, or skip and say why"),
+    arrow(),
+    flowNode("Model", "Proposal", "swap or hold, with confidence and what would change its mind"),
     arrow(),
     flowNode(
-      "Rules",
-      "Policy",
-      "checked before anything is signed",
+      "Rules + network",
+      "Policy, then Hedera",
+      "caps and allowlists; in vault mode the network waits for a human signature",
       h("span", { class: "flow-badges" }, badge("ALLOW"), badge("WAIT"), badge("DENY")),
     ),
     arrow(),
-    flowNode("Proof", "Receipt on HCS", "signed and chained to the one before"),
+    flowNode("Proof", "Receipt on HCS", "signed, chained, countable"),
   );
 
   const step = (n: string, title: string, text: string) =>
@@ -68,24 +78,31 @@ export function howItWorks(): HTMLElement {
     diagram,
     h(
       "ol",
-      { class: "steps" },
+      { class: "steps steps-4" },
       step(
         "1",
-        "The model proposes",
-        "A deterministic forecast turns recent prices into a trend and a volatility reading. " +
-          "A language model reads it and proposes a swap or a hold, with its reason. It cannot sign anything.",
+        "It decides what is worth knowing",
+        "With only free data, the model decides whether an independent quote, paid over x402, could change " +
+          "its action. If not, it skips the purchase and says why. A fixed rule would buy whenever the market is volatile.",
       ),
       step(
         "2",
-        "The policy decides",
-        "Fixed rules check the proposal first: spend caps, allowlisted tokens and routers, a rate limit " +
-          "and a human-approval threshold. The answer is ALLOW, WAIT for approval, or DENY.",
+        "It commits before it acts",
+        "Every proposal carries a confidence and one sentence on what would change it. If it bought the quote, " +
+          "it proposes again, and the receipt keeps both proposals.",
       ),
       step(
         "3",
-        "HCS proves it",
-        "The decision, with the forecast, the proposal and the rule that applied, is signed by the agent's key " +
-          "and written to the Hedera Consensus Service, chained to the receipt before it.",
+        "Rules, then the network",
+        "Fixed rules check spend caps, allowlisted tokens and routers, and a rate limit before anything is signed. " +
+          "In vault mode the funds sit behind a 2-of-2 key list: the agent can only schedule a trade, and Hedera " +
+          "runs it after a human co-signs.",
+      ),
+      step(
+        "4",
+        "HCS keeps score",
+        "The forecast, the data decision, the proposals and the rule that applied are signed by the agent and " +
+          "written to the Hedera Consensus Service, chained to the receipt before, on a topic no one can edit.",
       ),
     ),
   );
@@ -96,24 +113,29 @@ export function whyItMatters(): HTMLElement {
   return h(
     "section",
     { class: "band" },
-    h("h2", { class: "section-title" }, "Why it matters"),
+    h("h2", { class: "section-title" }, "What is different"),
     h(
       "div",
-      { class: "why" },
+      { class: "why why-2" },
       card(
-        "Rules before signatures",
-        "The policy decides before any transaction is signed. The model only proposes, so a bad answer " +
-          "becomes a refusal on the record, not a trade.",
+        "Guardrails ask how much. Amber also asks whether.",
+        "Spending limits stop an agent from overspending. Amber first decides if a payment for information is " +
+          "worth making at all, and the receipt shows whether that data changed the decision.",
       ),
       card(
-        "Refusals leave a record",
-        "A DENY or a WAIT is written just like an allowed trade. You see what the agent wanted to do " +
-          "and which rule stopped it, not only what it did.",
+        "You can grade it, not only audit it",
+        "Each receipt holds the proposal before and after the paid data, and the agent's own sentence on what " +
+          "would change its mind. Count how often the data mattered, or how often it skipped where a fixed rule would have paid.",
+      ),
+      card(
+        "Approval that Hedera enforces",
+        "A 2-of-2 key list and a scheduled transaction, with no contract of ours: with the agent key alone a " +
+          "trade can be scheduled but not executed. Proven on testnet with schedule 0.0.11740724.",
       ),
       card(
         "Verify it in your browser",
         "This page has no server. It reads the topic from the public mirror node and recomputes every hash, " +
-          "signature and chain link locally. The topic has no admin key, so the log cannot be edited or deleted.",
+          "signature, chain link and count locally.",
       ),
     ),
   );
