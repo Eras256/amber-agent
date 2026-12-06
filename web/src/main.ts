@@ -27,6 +27,7 @@ import {
   outcomeTone,
   shortHash,
 } from "./format.js";
+import { download, type ExportRow, exportRows, summarize, toCsv } from "./export.js";
 import { heroArt, type SealedChip } from "./heroart.js";
 import { hero, howItWorks, REPO_URL, siteFooter, whyItMatters } from "./landing.js";
 import { assembleMessages, type Entry, fetchTopicMessages, type IncompleteMessage } from "./mirror.js";
@@ -308,7 +309,53 @@ function dataPanel(): HTMLElement | null {
       st.notBought ? ` ${plural(st.notBought, "purchase was", "purchases were")} wanted but refused by the policy or failed.` : "",
     ),
     h("p", { class: "muted small-note" }, "Recomputed in your browser from the signed receipts on the topic. The rule's verdict is recomputed from each receipt's own forecast."),
+    exportBar(),
   );
+}
+
+/** Download every decision as a grade sheet, built in the browser from the verified receipts. */
+function exportBar(): HTMLElement | null {
+  if (!state || state.demo) return null;
+  return h(
+    "div",
+    { class: "export-bar" },
+    h("span", {}, state.custom ? "Download every decision on this topic:" : "Download every decision, testnet and mainnet, to grade the agent yourself:"),
+    h("button", { type: "button", class: "btn ghost small", "data-export": "csv" }, "CSV"),
+    h("button", { type: "button", class: "btn ghost small", "data-export": "json" }, "JSON"),
+  );
+}
+
+function allExportRows(): ExportRow[] {
+  const s = state!;
+  const page = `${location.origin}/`;
+  const rows = exportRows(s.entries, s.network, s.topicId, s.report, MIRROR_NODES[s.network], s.custom ? `${page}?topic=${s.topicId}&network=${s.network}` : page);
+  if (!s.custom && mainnet) {
+    rows.push(
+      ...exportRows(mainnet.entries, "mainnet", MAINNET.topic, mainnet.report, MIRROR_NODES.mainnet, `${page}?topic=${MAINNET.topic}&network=mainnet&agent=${MAINNET.agent}`),
+    );
+  }
+  return rows;
+}
+
+function runExport(kind: string): void {
+  if (!state) return;
+  const rows = allExportRows();
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  if (kind === "csv") {
+    download(`amber-decisions-${stamp}.csv`, toCsv(rows), "text/csv;charset=utf-8");
+    return;
+  }
+  const doc = {
+    generated_at: new Date().toISOString(),
+    note: "Built in the browser from the public Hedera mirror node; every receipt re-checked (hash, signature, chain link, payer) before export.",
+    sources: [
+      `${MIRROR_NODES[state.network]}/api/v1/topics/${state.topicId}/messages`,
+      ...(!state.custom && mainnet ? [`${MIRROR_NODES.mainnet}/api/v1/topics/${MAINNET.topic}/messages`] : []),
+    ],
+    summary: summarize(rows),
+    rows,
+  };
+  download(`amber-decisions-${stamp}.json`, JSON.stringify(doc, null, 2) + String.fromCharCode(10), "application/json");
 }
 
 function dataText(v: DataView): string {
@@ -1364,6 +1411,9 @@ function render(): void {
     view = route.view === "decisions" ? listView() : detailView(route.sequence);
   }
   app.replaceChildren(topNav(), view, siteFooter(topicLink()));
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-export]")) {
+    b.addEventListener("click", () => runExport(b.dataset.export ?? ""));
+  }
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-outcome]")) {
     b.addEventListener("click", () => {
       outcomeFilter = b.dataset.outcome || null;

@@ -376,3 +376,5 @@ code { word-break: break-all; }
 .mainnet-fact a { font-size: 13px; font-weight: 600; margin-top: auto; }
 @media (max-width: 1000px) { .mainnet-kit { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .mainnet-kit { grid-template-columns: 1fr; } }
+.export-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; color: #4a4239; }
+.export-bar span { margin-right: 4px; }
