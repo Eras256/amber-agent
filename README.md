@@ -137,6 +137,16 @@ code.
 | Mirror node | Schedule state for the loop, and every check on the decisions page |
 | x402 on Hedera | Paid data calls through the Blocky402 facilitator, gated by the policy |
 
+## Network footprint per agent
+
+Measured on the testnet topic: 19 receipts took 40 HCS messages (a receipt is 2 or 3 chunks).
+
+- One receipts topic and one 2-of-2 vault account per agent, plus one co-signed token
+  association per token it may buy.
+- 2 to 3 HCS messages for every decision, whether the agent acts or not.
+- Per approved swap: one ScheduleCreate, one ScheduleSign from the approver's own account, and
+  the scheduled contract call. Each approver is a Hedera account of their own.
+
 ## Known issues
 
 - **Testnet seq 35 is a wrong `EXPIRED`** for WAIT 27, which had already been approved and executed
