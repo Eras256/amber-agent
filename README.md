@@ -92,7 +92,7 @@ fees and the small x402 data budget (about 5 HBAR on mainnet:
 
 ## First live run with the model (6 Dec 2026)
 
-Receipts #41 to #80 on the testnet topic: 12 decisions by Claude Opus 5.5, 135 s apart,
+Receipts [#41](https://amber-agent-ebon.vercel.app/#/r/41) to [#80](https://amber-agent-ebon.vercel.app/#/r/80) on the testnet topic: 12 decisions by Claude Opus 5.5, 135 s apart,
 with the x402 data seller switched on.
 
 - The model was asked 12 times whether an extra quote was worth paying for. It bought it
@@ -100,32 +100,33 @@ with the x402 data seller switched on.
   would have paid: HBAR was in a full-strength downtrend in a volatile market, and the model judged
   that one quote could not change its decision.
 - It proposed two swaps on its own, 1.5 HBAR into SAUCE each time, under the approval threshold; the policy
-  allowed them and they were executed: #56 then #59 ([transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978)), #74 then #77 ([transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505)).
+  allowed them and they were executed: [#56](https://amber-agent-ebon.vercel.app/#/r/56) then [#59](https://amber-agent-ebon.vercel.app/#/r/59) ([transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978)), [#74](https://amber-agent-ebon.vercel.app/#/r/74) then [#77](https://amber-agent-ebon.vercel.app/#/r/77) ([transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505)).
 - The model did not buy the quote in this run, so no receipt shows the data changing a
   decision yet. The purchase path itself (policy check, payment, settlement) is shown by the scripted
-  receipts #37 and #39.
+  receipts [#37](https://amber-agent-ebon.vercel.app/#/r/37) and [#39](https://amber-agent-ebon.vercel.app/#/r/39).
 
-| # | Outcome | Proposal | Data decision (old rule) | The model's reason |
-| --- | --- | --- | --- | --- |
-| 41 | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party quote would not overturn a strong downtrend signal in a volatile regime, so it would not change the hold decision. |
-| 44 | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party quote would not overturn a strong downtrend signal in a volatile regime, so it is not worth the cost. |
-| 47 | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single independent HBAR/USD quote would not reverse a strength-1 downtrend in a volatile regime, so it is not worth the cost. |
-| 50 | HOLD | hold, confidence 0.8 | skip (rule: buy) | With a full-strength downtrend in a volatile regime, a single third-party quote is very unlikely to justify a swap, so it is not worth the cost. |
-| 53 | HOLD | hold, confidence 0.6 | skip (rule: buy) | A single third-party HBAR/USD quote would not overturn a strong downtrend in a volatile regime, so it is unlikely to change a hold and is not worth the cost. |
-| 56 | ALLOWED | swap 1.5 HBAR, confidence 0.6 | skip (rule: buy) | A single third-party spot quote would not overturn a full-strength downtrend built from 21 samples, so the cost is not justified. |
-| 59 | SIGNED | follow-up of #56: the swap was executed | | |
-| 62 | HOLD | hold, confidence 0.7 | skip (rule: buy) | A single third-party HBAR/USD quote would not overturn a strong downtrend signal in a volatile regime, so it is not worth the cost. |
-| 65 | HOLD | hold, confidence 0.75 | skip (rule: buy) | A single third-party quote would not overturn a full-strength downtrend in a volatile regime, so the cost is not justified. |
-| 68 | HOLD | hold, confidence 0.72 | skip (rule: buy) | A single third-party quote would not reverse a strength-1 downtrend in a volatile regime, so my hold would stand and the cost would be wasted. |
-| 71 | HOLD | hold, confidence 0.65 | skip (rule: buy) | A single third-party quote would not settle what the allowed token is or how it behaves, so the hold would stand whatever the quote shows. |
-| 74 | ALLOWED | swap 1.5 HBAR, confidence 0.55 | skip (rule: buy) | The quote could cost up to about 14% of this modest trade, and one spot price is unlikely to overturn a full-strength trend over 26 samples. |
-| 77 | SIGNED | follow-up of #74: the swap was executed | | |
-| 80 | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party HBAR/USD quote would not turn a weak, volatile downtrend into a buy signal, so it is not worth the cost. |
+| # | Outcome | Proposal | Data decision (old rule) | The model's reason | Proof (HCS message) |
+| --- | --- | --- | --- | --- | --- |
+| [41](https://amber-agent-ebon.vercel.app/#/r/41) | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party quote would not overturn a strong downtrend signal in a volatile regime, so it would not change the hold decision. | [HashScan](https://hashscan.io/testnet/transaction/1796538202.859506104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/41) |
+| [44](https://amber-agent-ebon.vercel.app/#/r/44) | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party quote would not overturn a strong downtrend signal in a volatile regime, so it is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796538350.386933104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/44) |
+| [47](https://amber-agent-ebon.vercel.app/#/r/47) | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single independent HBAR/USD quote would not reverse a strength-1 downtrend in a volatile regime, so it is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796538498.286915104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/47) |
+| [50](https://amber-agent-ebon.vercel.app/#/r/50) | HOLD | hold, confidence 0.8 | skip (rule: buy) | With a full-strength downtrend in a volatile regime, a single third-party quote is very unlikely to justify a swap, so it is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796538646.424818868), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/50) |
+| [53](https://amber-agent-ebon.vercel.app/#/r/53) | HOLD | hold, confidence 0.6 | skip (rule: buy) | A single third-party HBAR/USD quote would not overturn a strong downtrend in a volatile regime, so it is unlikely to change a hold and is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796538794.400146478), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/53) |
+| [56](https://amber-agent-ebon.vercel.app/#/r/56) | ALLOWED | swap 1.5 HBAR, confidence 0.6 | skip (rule: buy) | A single third-party spot quote would not overturn a full-strength downtrend built from 21 samples, so the cost is not justified. | [HashScan](https://hashscan.io/testnet/transaction/1796538941.686863104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/56) |
+| [59](https://amber-agent-ebon.vercel.app/#/r/59) | SIGNED | follow-up of #56: the swap was executed ([swap transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796538934-599520978)) | | | [HashScan](https://hashscan.io/testnet/transaction/1796538943.846768104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/59) |
+| [62](https://amber-agent-ebon.vercel.app/#/r/62) | HOLD | hold, confidence 0.7 | skip (rule: buy) | A single third-party HBAR/USD quote would not overturn a strong downtrend signal in a volatile regime, so it is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796539090.843306745), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/62) |
+| [65](https://amber-agent-ebon.vercel.app/#/r/65) | HOLD | hold, confidence 0.75 | skip (rule: buy) | A single third-party quote would not overturn a full-strength downtrend in a volatile regime, so the cost is not justified. | [HashScan](https://hashscan.io/testnet/transaction/1796539239.886808104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/65) |
+| [68](https://amber-agent-ebon.vercel.app/#/r/68) | HOLD | hold, confidence 0.72 | skip (rule: buy) | A single third-party quote would not reverse a strength-1 downtrend in a volatile regime, so my hold would stand and the cost would be wasted. | [HashScan](https://hashscan.io/testnet/transaction/1796539387.006967104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/68) |
+| [71](https://amber-agent-ebon.vercel.app/#/r/71) | HOLD | hold, confidence 0.65 | skip (rule: buy) | A single third-party quote would not settle what the allowed token is or how it behaves, so the hold would stand whatever the quote shows. | [HashScan](https://hashscan.io/testnet/transaction/1796539538.386915784), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/71) |
+| [74](https://amber-agent-ebon.vercel.app/#/r/74) | ALLOWED | swap 1.5 HBAR, confidence 0.55 | skip (rule: buy) | The quote could cost up to about 14% of this modest trade, and one spot price is unlikely to overturn a full-strength trend over 26 samples. | [HashScan](https://hashscan.io/testnet/transaction/1796539693.176863145), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/74) |
+| [77](https://amber-agent-ebon.vercel.app/#/r/77) | SIGNED | follow-up of #74: the swap was executed ([swap transaction](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.11718367-1796539687-605324505)) | | | [HashScan](https://hashscan.io/testnet/transaction/1796539697.254605822), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/77) |
+| [80](https://amber-agent-ebon.vercel.app/#/r/80) | HOLD | hold, confidence 0.8 | skip (rule: buy) | A single third-party HBAR/USD quote would not turn a weak, volatile downtrend into a buy signal, so it is not worth the cost. | [HashScan](https://hashscan.io/testnet/transaction/1796539847.203028104), [mirror JSON](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11718389/messages/80) |
 
 The forecast was the same kind on every decision (volatile market, downtrend at full strength),
 so this run does not show the model buying; it shows it declining to pay where the rule would have.
 
-Each receipt's page on the decisions page shows the same fields, and the counts at the top of the
+The number opens the receipt on the decisions page, decoded and verified. A receipt is 2 or 3 HCS
+messages; the proof links open the first one (base64 on the mirror node). Each receipt's page on the decisions page shows the same fields, and the counts at the top of the
 page are recomputed in the browser from the topic.
 
 ## Verify it yourself
